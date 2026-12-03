@@ -79,12 +79,13 @@ end
 -- ===== меню слева по группам (как в /edit) =====
 local NAV = {
     { 'ЭФИР', { 'live', 'В эфире' }, { 'forum', 'Заявки на эфир' }, { 'pauses', 'Рекламные паузы' }, { 'stats', 'Статистика' }, { 'themes', 'Темы и бинды' } },
-    { 'ПОМОЩЬ', { 'ref', 'Справочник' } },
+    { 'ПОМОЩЬ', { 'log', 'Журнал эфиров' }, { 'ref', 'Справочник' } },
 }
-local TITLE = { live = 'В эфире', forum = 'Заявки на эфир', pauses = 'Рекламные паузы', stats = 'Статистика', themes = 'Темы и бинды', ref = 'Справочник' }
-local PAGE_FN = { live = tabLive, forum = function() if E.tabForum then E.tabForum() else imgui.TextColored(GRAY, 'Модуль заявок не загружен (смотри журнал разработчика).') end end, pauses = tabPauses, stats = tabStats, themes = tabThemes, ref = drawRef }
+local TITLE = { live = 'В эфире', forum = 'Заявки на эфир', pauses = 'Рекламные паузы', stats = 'Статистика', themes = 'Темы и бинды', log = 'Журнал эфиров', ref = 'Справочник' }
+local PAGE_FN = { log = function() if E.tabLog then E.tabLog() else imgui.TextColored(GRAY, 'Модуль журнала не загружен.') end end, live = tabLive, forum = function() if E.tabForum then E.tabForum() else imgui.TextColored(GRAY, 'Модуль заявок не загружен (смотри журнал разработчика).') end end, pauses = tabPauses, stats = tabStats, themes = tabThemes, ref = drawRef }
 -- подсказки страниц (как в /edit): серое «(помощь)» у заголовка, галочка «Подсказки» справа
 local HELP = {
+    log = 'Всё, что делают эфиры: клики по репликам, отправка в /t, вход и выход, «Не флудите», ошибки. Пишется на диск сразу, после вылета нажми «Загрузить из файла».',
     live = 'Порядок: выбери тему, впиши «Мой номер» (и победителя, если нужен), нажми «Начать эфир». Реплики по ходу эфира - кнопки ниже. Ряд кнопок под ними - панель подключения слушателей. Ниже общий чат эфира и список обращающихся. «Завершить эфир» отправит бинд конца и выйдет из эфира.',
     pauses = 'Отметь галочками контракты, которые идут рекламной паузой. Выбранные попадут в список «Паузы в этом эфире»: снимай галочки с лишних и жми «Запустить рекламную паузу». Можно включить таймер: напоминание или автозапуск через N минут после входа в эфир.',
     stats = 'Эфиры за сегодня и за 14 дней. Запись делается, когда эфир закончен. Здесь же кнопка сохранения чата эфира в файл.',
@@ -108,6 +109,7 @@ end, guarded(function(self)
     if imgui.Begin('Radio24 | /nmenu', E.ui.main, imgui.WindowFlags.NoCollapse) then
         if E.ui.goLive then E.ui.page = 'live'; E.ui.goLive = false end
         if not PAGE_FN[E.ui.page] then E.ui.page = 'live' end
+        if E._lastPage ~= E.ui.page then E._lastPage = E.ui.page; pcall(E.log, 'UI', 'страница ' .. tostring(E.ui.page)) end
         imgui.BeginChild('##enav', V2(190, 0), true)
         if imgui.Button('< Radio24 HELPER##back', V2(-1, 24)) then E.ui.main[0] = false; E.ui.hub[0] = true end
         imgui.Spacing()

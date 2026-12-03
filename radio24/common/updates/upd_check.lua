@@ -102,6 +102,7 @@ function updRun(manual)
         if manual then say(T('Обновление: ') .. tostring(err), 0xFFFF6666) end
         return
     end
+    if R24_SERVER ~= 'tx' then m.data = {} end            -- общие данные раздаются только для Техаса: у других серверов свои, накопленные самообучением
     local codeNew = verCmp(m.version, thisScript().version) > 0
     if not codeNew then updCleanup(m) end                 -- код актуален: убрать устаревшие файлы (del=) и лишние копии бэкапа
     local locData = tonumber((ucfgRead('radio24_dataver.txt') or ''):match('%d+')) or 0

@@ -18,8 +18,9 @@ S = {
     hookCount = 0, lastTitle = '', lastStyle = -1, lastErr = '',
 }
 spy = false
-SEND_DELAY, INPUT_DELAY = 700, 600   -- задержки автоответов серверу (мс): слишком быстрые ответы сервер игнорирует
-ED = { day = '', cur = '', last = 0, srv = nil, list = {} }   -- правки за текущие серверные сутки
+SEND_DELAY, INPUT_DELAY = 450, 350
+AUTO_DELAY, AUTO_COOLDOWN = AUTO_DELAY or 500, AUTO_COOLDOWN or 0.679   -- v7.33: скорость как у разработчика (/adm -> Скорость)   -- задержки автоответов серверу (мс): слишком быстрые ответы сервер игнорирует
+ED = { day = '', cur = '', last = 0, srv = nil, list = {}, pdN = 0, pdV = 0, pdSeen = nil, pdAt = 0 }   -- правки за текущие серверные сутки; pdN/pdV - обычные/VIP за ПД (сбрасываются только при получении ПД), pdSeen - серверное число, с которым сверены
 -- local winStats, winEdits
 
 function edSave()
@@ -27,6 +28,7 @@ function edSave()
         local f = r24OpenW(cfgPath('radio24_edits.txt'), 'wb')
         if not f then return end
         f:write('#\t', u8(ED.day), '\t', tostring(ED.last), '\n')
+        f:write('@\t', tostring(ED.pdN or 0), '\t', tostring(ED.pdV or 0), '\t', ED.pdSeen and tostring(ED.pdSeen) or '', '\t', tostring(ED.pdAt or 0), '\n')
         for _, e in ipairs(ED.list) do
             f:write(tostring(e.ts), '\t', u8(flat(e.nick)), '\t', u8(flat(e.orig)), '\t', u8(flat(e.final)), '\t',
                 e.ok == nil and '' or (e.ok and '1' or '0'), '\t', e.vip and '1' or '', '\n')
@@ -43,6 +45,9 @@ function edLoad()
             local d, l = line:match('^#\t(.-)\t(%d*)$')
             if d then
                 ED.day, ED.last = u8:decode(d), tonumber(l) or 0
+            elseif line:sub(1, 2) == '@\t' then
+                local pn, pv, ps, pa = line:match('^@\t(%d+)\t(%d+)\t(%d*)\t(%d+)$')
+                if pn then ED.pdN, ED.pdV, ED.pdSeen, ED.pdAt = tonumber(pn), tonumber(pv), tonumber(ps), tonumber(pa) end
             else
                 local ts, n, o, fi, ok, vp = line:match('^(%d+)\t(.-)\t(.-)\t(.-)\t(%d?)\t?(%d?)$')
                 if ts then
@@ -89,12 +94,43 @@ end
 function edAdd(nick, orig, final, vip)   -- vip: объявление было с меткой [VIP] в списке (за него платят больше, считает мини-панель)
     ED.list[#ED.list + 1] = { ts = os.time(), nick = nick or '', orig = orig or '', final = final or '', vip = vip and true or nil }
     if #ED.list > 500 then table.remove(ED.list, 1) end
+    if vip then ED.pdV = (ED.pdV or 0) + 1 else ED.pdN = (ED.pdN or 0) + 1 end   -- заработок за ПД: правка засчитана сразу, при отказе сервера вернём в edMark
+    if ED.pdSeen then ED.pdSeen = ED.pdSeen + 1 end
     edSave()
 end
 
 function edMark(ok)
     local e = ED.list[#ED.list]
-    if e then e.ok = ok; edSave() end
+    if e then
+        e.ok = ok
+        if ok == false and not e.pdBack then   -- правка не прошла: убираем её из заработка за ПД
+            e.pdBack = true
+            if e.vip then ED.pdV = math.max(0, (ED.pdV or 0) - 1) else ED.pdN = math.max(0, (ED.pdN or 0) - 1) end
+            if ED.pdSeen then ED.pdSeen = math.max(0, ED.pdSeen - 1) end
+        elseif ok ~= false and e.pdBack then   -- повтор удался: возвращаем
+            e.pdBack = nil
+            if e.vip then ED.pdV = (ED.pdV or 0) + 1 else ED.pdN = (ED.pdN or 0) + 1 end
+            if ED.pdSeen then ED.pdSeen = ED.pdSeen + 1 end
+        end
+        edSave()
+    end
+end
+
+-- ПД получен: заработок за ПД с нуля (за день не трогаем)
+function edPdReset()
+    ED.pdN, ED.pdV, ED.pdAt = 0, 0, os.time()
+    edSave()
+end
+
+-- сверка со счётчиком сервера (/editstats): правки, сделанные вне хелпера, попадают в заработок за ПД как обычные;
+-- новые сутки (счётчик сервера сильно упал) просто сдвигают точку сверки
+function edPdSync(cnt)
+    if not cnt then return end
+    local seen = ED.pdSeen
+    if seen == nil then ED.pdSeen = cnt
+    elseif cnt > seen then ED.pdN = (ED.pdN or 0) + (cnt - seen); ED.pdSeen = cnt
+    elseif seen - cnt > 5 then ED.pdSeen = cnt end
+    edSave()
 end
 
 function myNick()
@@ -193,7 +229,9 @@ end
 function editOffNotice()
     if os.clock() - (S.editOffAt or -10) < 1.5 then return end
     S.editOffAt = os.clock()
-    if GUARD and GUARD.access and GUARD.access.edit == false then
+    if r24SrvLimited ~= nil and r24SrvLimited('edit') and not (GUARD and GUARD.access and GUARD.access.edit == false) then
+        sayE(T('Хелпер /edit пока недоступен на этом сервере. Серверная команда работает как обычно.'), 0xFFFF6666)
+    elseif GUARD and GUARD.access and GUARD.access.edit == false then
         sayE(T('Хелпер /edit недоступен: ранг заблокирован. Серверная команда работает как обычно.'), 0xFFFF6666)
     else
         sayE(T('Хелпер /edit выключен (включить: /adm -> Настройки). Серверная команда работает как обычно.'), 0xFFFFAA33)

@@ -18,6 +18,13 @@ end
 
 function guard(name, fn)
     return function(...)
+        if r24SrvLimited ~= nil and r24SrvLimited('edit') then   -- /edit закрыт на этом сервере: хуки эдита молчат, на /edit только пояснение
+            if name == 'onSendCommand' then
+                local c = lo(tostring((...) or ''))
+                if c == '/edit' or c:find('^/edit%s') then pcall(editOffNotice) end
+            end
+            return nil
+        end
         local ok, r = pcall(fn, ...)
         if ok then return r end
         errLog(name, r)

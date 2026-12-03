@@ -141,6 +141,26 @@ if okUi then
         wrapColored(GRAY, 'Размер можно менять и мышью: тяни окно за правый нижний угол. Если выключить галочку, окна вернутся к стандартному размеру.')
     end
 
+    -- мини-панель справа на экране: показ и положение (перенесено из /adm -> Настройки)
+    local HUD = {}
+    function HUD.draw()
+        if type(ETHER) ~= 'table' or type(ETHER.cfg) ~= 'table' or type(ETHER.save) ~= 'function' then return end
+        local E = ETHER
+        if not HUD.on then
+            HUD.on = imgui.new.bool(E.cfg.hudOn ~= false)
+            HUD.x = imgui.new.int(E.cfg.hudX or 99)
+            HUD.y = imgui.new.int(E.cfg.hudY or 56)
+        end
+        imgui.Separator()
+        imgui.TextColored(ORANGE, 'Мини-панель на экране')
+        HUD.on[0] = E.cfg.hudOn ~= false
+        if imgui.Checkbox('Показывать мини-панель (в редакции, отправлено, скорость, заработок)##hud', HUD.on) then E.cfg.hudOn = HUD.on[0]; E.save() end
+        if E.cfg.hudOn ~= false then
+            if imgui.SliderInt('Правый край, % ширины экрана##hudx', HUD.x, 10, 100) then E.cfg.hudX = HUD.x[0]; E.hudDirtyAt = os.clock() end
+            if imgui.SliderInt('Верх, % высоты экрана##hudy', HUD.y, 0, 95) then E.cfg.hudY = HUD.y[0]; E.hudDirtyAt = os.clock() end
+        end
+    end
+
     local function drawTheme()
         imgui.Separator()
         imgui.TextColored(ORANGE, 'Оформление окна')
@@ -174,6 +194,7 @@ if okUi then
         end
         imgui.TextColored(GRAY, 'Цвета статусов (зелёный/красный/оранжевый) и цветные кнопки действий остаются прежними.')
         drawWinSize()
+        HUD.draw()
     end
     THEME_DRAW = drawTheme
 
@@ -197,7 +218,7 @@ if okUi then
         imgui.Text('Активных контрактов: ' .. #act .. '   (в списке: ' .. #CTR.list .. ', обновлено: '
             .. (CTR.at > 0 and os.date('%d.%m %H:%M', CTR.at) or 'ещё не загружалось') .. ')')
         if CTR.err ~= '' then wrapColored(RED, u8(CTR.err)) end
-        HLP.tip('Источник: radio24.the-waynes.ru. Хелпер ищет в объявлении название контракта (с учётом транслита и падежей: '
+        HLP.tip((R24_SERVER == 'fl' and 'Источник: тема форума «Radio24 | Актуальные контракты» (Флорида, 02), время окончания по МСК. ' or 'Источник: radio24.the-waynes.ru. ') .. 'Хелпер ищет в объявлении название контракта (с учётом транслита и падежей: '
             .. 'Алтен = Alten). Нашёл - пишет "Контракт: ЕСТЬ", не нашёл, но в тексте есть слово-триггер - "НЕТ".')
         imgui.BeginChild('##ctrlist', ImV2(-1, 170), true)
         if #act == 0 then imgui.TextWrapped('Активных контрактов нет или список не загружен.') end
@@ -245,8 +266,11 @@ if okUi then
     end
 
     -- Настройки /edit живут в общем меню: /adm -> Настройки -> раздел "/edit" (список и подписи берёт common/interface/hub/hub_01)
-    SETTING_ORDER = { 'autoRemember', 'dollarPrefix', 'verifyEdit', 'learn' }
+    SETTING_ORDER = { 'helperOn', 'autoRemember', 'autoSendMemory', 'autoNext', 'dollarPrefix', 'verifyEdit', 'learn' }
     SETTING_LABELS = {
+        autoSendMemory = 'Автоотправка объявления из памяти',
+        autoNext = 'Следующее: после отправки сразу открывать следующее объявление',
+        helperOn = 'Помощник подбора объявлений (разбор по ПРО, варианты и комментарии). Выключи для других серверов: останутся память, копирование и быстрая правка исходника в меню',
         autoRemember = 'Запоминать "исходник -> отправленный текст" автоматически',
         dollarPrefix = 'Знак $ перед суммой ($1.500.000)',
         verifyEdit = 'Не отправлять, если правка не применилась (в меню остался старый текст)',
@@ -318,6 +342,7 @@ if okUi then
     end
 
     -- Меню слева по группам вместо ряда вкладок: {заголовок группы, {id, название}, ...}
+    HELPER_ONLY_PAGES = { auto = true, jrnl = true, tests = true, stray = true, tr = true, names = true }   -- скрываются при выключенном помощнике
     NAV_GROUPS = {
         { 'РАБОТА', { 'ads', 'Объявления (/edit)' }, { 'estats', 'Статистика редактора' } },
         { 'ЗАПОМНЕННОЕ', { 'mem', 'Память правок' }, { 'names', 'Названия и тэги' }, { 'tr', 'Правки текста' },
@@ -345,7 +370,7 @@ if okUi then
         imgui.SetNextWindowPos(ImV2(sw / 2, sh / 2), imgui.Cond.FirstUseEver, ImV2(0.5, 0.5))
         if imgui.Begin('Radio24 | /edit', win) then
             if S.wantTab then S.page = S.wantTab; S.wantTab = nil end      -- переход из команд (/adref, /adauto ...)
-            if not NAV_PAGES[S.page] then S.page = 'ads' end
+            if not NAV_PAGES[S.page] or (cfg.helperOn == false and HELPER_ONLY_PAGES[S.page]) then S.page = 'ads' end
             if S.page ~= 'estats' then S.edsSeen = false end
             imgui.BeginChild('##nav', ImV2(250, 0), true)
             if ETHER and ETHER.openHub and imgui.Button('< Radio24 HELPER##tohub', ImV2(-1, 24)) then win[0] = false; ETHER.openHub() end
@@ -356,7 +381,7 @@ if okUi then
                     local p = g[i]
                     local label = p[2]
                     if p[1] == 'auto' and #AUTO.list > 0 then label = label .. ' (' .. #AUTO.list .. ')' end
-                    if imgui.Selectable(label .. '##nav' .. p[1], S.page == p[1]) then
+                    if not (cfg.helperOn == false and HELPER_ONLY_PAGES[p[1]]) and imgui.Selectable(label .. '##nav' .. p[1], S.page == p[1]) then
                         S.page = p[1]
                     end
                 end

@@ -8,7 +8,10 @@ BRAIN.stage('10_final', function(S)
         local pe = pm:gsub('%p', '%%%0')
         while body:find(pe .. ' ' .. pe) do body = body:gsub(pe .. ' ' .. pe, pm) end
     end
-    if price and (price < cfg.minPrice or (price > cfg.maxPrice and not body:find(T('[Премиум]'), 1, true))) then
+    -- v7.33: цена за единицу (за одну / за штуку / за пачку) может быть ниже общего минимума
+    local perUnitSrc = lowSrc:find(T('за од'), 1, true) or lowSrc:find(T('за штук'), 1, true) or lowSrc:find(T('за шт'), 1, true)
+        or lowSrc:find(T('за пач'), 1, true) or lowSrc:find(T('за пакет'), 1, true)
+    if price and ((price < cfg.minPrice and not perUnitSrc) or (price > cfg.maxPrice and not body:find(T('[Премиум]'), 1, true))) then
         note(T('цена вне разумного -> договорная/свободный (п.2.21)'))
         price = nil
     end

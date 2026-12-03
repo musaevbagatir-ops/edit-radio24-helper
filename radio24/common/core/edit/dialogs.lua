@@ -103,9 +103,9 @@ function menuAct(action, text, quiet)
             if S.original ~= '' then pcall(statRecord, S.original, 'edit', '') end
         else
             if cfg.autoRemember and S.original ~= '' then memAdd(S.original, text) end
-            pcall(peopleLearn, S.original, text)                    -- имена/фамилии для "Ищу человека по имени"
-            pcall(tagsLearn, text)                                  -- новые тэги [XXX] из твоего варианта
-            if cfg.learn and S.original ~= '' then strayLearn(S.original, text, S.info and S.info.rawMain) end
+            if cfg.helperOn ~= false then pcall(peopleLearn, S.original, text) end                    -- имена/фамилии для "Ищу человека по имени"
+            if cfg.helperOn ~= false then pcall(tagsLearn, text) end                                  -- новые тэги [XXX] из твоего варианта
+            if cfg.learn and cfg.helperOn ~= false and S.original ~= '' then strayLearn(S.original, text, S.info and S.info.rawMain) end
             if S.original ~= '' then
                 -- learnFrom отключён: новые правила и лишние слова появляются только через вкладку "Предложения" или ручное добавление
                 statRecord(S.original, 'edit', '')

@@ -44,26 +44,101 @@ function E.missing(lines)
     end
 end
 
--- отправка: очередь с паузой между сообщениями
+-- отправка: очередь с паузой между сообщениями.
+-- Потоки создаются ОДИН раз при загрузке (воркеры ниже), а не на каждый клик: создание потоков из кадра imgui и спящие потоки
+-- при выгрузке скрипта - известный источник падений. Кнопки только кладут строки в очередь / задачи в E.jobs.
 E.q = {}
-function E.cmd(utf8) pcall(sampSendChat, tr(utf8)) end
-function E.push(cp1251) E.q[#E.q + 1] = cp1251; E.pump() end
+function E.cmd(utf8) pcall(E.log, 'CMD>', utf8); pcall(sampSendChat, tr(utf8)) end
+function E.push(cp1251)
+    if #E.q >= 80 then E.log('WARN', 'очередь /t переполнена (80), строка пропущена'); return end
+    E.q[#E.q + 1] = cp1251
+    E.pump()
+end
 function E.pushU(utf8) E.push(tr(utf8)) end
 function E.pushT(utf8, tag) E.pushU('/t ' .. E.withTag(utf8, tag)) end
 function E.sendLine(line) E.pushT(E.fmt(line)) end
-function E.pump()
-    if E.pumping then return end
-    E.pumping = true
-    local ok = pcall(lua_thread.create, function()
-        while #E.q > 0 do
-            local l = table.remove(E.q, 1)
-            pcall(sampSendChat, l)
-            wait(E.cfg.delay or 2200)
-        end
-        E.pumping = false
-    end)
-    if not ok then E.pumping = false end
+function E.pump() E.wake = true end   -- обрабатывает воркер ниже
+
+-- антифлуд: сервер ответил «Не флудите» - строку, которую он не принял, отправляем ещё раз после паузы
+function E.onFlood()
+    E.log('FLOOD', 'сервер: «Не флудите»')
+    local lq = E.lastQ
+    if lq and not lq.ok and not lq.retried and os.clock() - lq.at < 3.5 then
+        lq.retried = true
+        table.insert(E.q, 1, lq.line)
+        E.log('RETRY', 'повтор строки после «Не флудите»')
+    end
+    E.floodUntil = os.clock() + 2.5
 end
+function E.echoCheck(text)   -- эхо своей строки от сервера = она принята
+    local lq = E.lastQ
+    if lq and not lq.ok and lq.body ~= '' and type(text) == 'string' and text:find(lq.body, 1, true) then lq.ok = true; E.echoWorks = true end
+end
+
+pcall(lua_thread.create, function()   -- воркер очереди /t
+    while true do
+        wait(100)
+        pcall(function()
+            if #E.q == 0 then E.pumping = false; return end
+            E.pumping = true
+            while #E.q > 0 do
+                if E.floodUntil and os.clock() < E.floodUntil then wait(100)
+                else
+                    local l = table.remove(E.q, 1)
+                    local body = (l:gsub('^/[tT]%s*', ''):gsub('^%s*%[[^%]]*%]%s*', ''))
+                    E.lastQ = { line = l, at = os.clock(), ok = false, body = (#body >= 4) and body or '' }
+                    if #l > 250 then
+                        E.log('WARN', 'строка длиннее 250 байт не отправлена (может вылететь игра): ' .. #l)
+                        E.say('Строка слишком длинная (' .. #l .. ' символов), не отправлена: сократи реплику во вкладке «Темы и бинды».')
+                    else
+                        if #l > 144 then E.log('WARN', 'строка длиннее 144 символов, сервер может её обрезать: ' .. #l) end
+                        E.logC('SEND', l)
+                        local okc, e = pcall(sampSendChat, l)
+                        if not okc then E.log('ERR', 'sampSendChat: ' .. tostring(e)) end
+                    end
+                    local dl = E.cfg.delay or 2200
+                    if (E.bindLeft or 0) > 0 then   -- строки биндов начала и конца эфира идут с общей скоростью E.cfg.bindDelay
+                        E.bindLeft = E.bindLeft - 1
+                        dl = math.floor((E.cfg.bindDelay or 2.5) * 1000)
+                    end
+                    -- сервер иногда молча теряет строку (без «Не флудите»): нет эха своей строки - один повтор
+                    local lqr, t0 = E.lastQ, os.clock()
+                    while os.clock() - t0 < dl / 1000 do
+                        wait(100)
+                        if lqr and E.lastQ == lqr and E.echoWorks and not lqr.ok and not lqr.retried and lqr.body ~= ''
+                            and os.clock() - lqr.at >= 1.8 and not (E.floodUntil and os.clock() < E.floodUntil) then
+                            lqr.retried = true
+                            table.insert(E.q, 1, lqr.line)
+                            if (E.bindLeft or 0) > 0 then E.bindLeft = E.bindLeft + 1 end
+                            E.log('RETRY', 'нет эха строки от сервера, повтор')
+                        end
+                    end
+                end
+            end
+            E.pumping = false
+        end)
+    end
+end)
+
+-- задачи с ожиданием (вход в эфир, реплики по порядку, выход): выполняет один воркер, по одной
+E.jobs = {}
+function E.job(name, fn)
+    if #E.jobs >= 10 then E.log('WARN', 'очередь задач переполнена, пропущено: ' .. tostring(name)); return false end
+    E.jobs[#E.jobs + 1] = { name = name, fn = fn }
+    return true
+end
+pcall(lua_thread.create, function()
+    while true do
+        wait(50)
+        local j = table.remove(E.jobs, 1)
+        if j then
+            E.log('JOB', 'старт: ' .. j.name)
+            local ok, e = pcall(j.fn)
+            if ok then E.log('JOB', 'конец: ' .. j.name) else E.logErr('задача ' .. j.name, e) end
+        end
+    end
+end)
 
 pcall(r24RecoverFile, E.file)
 E.load()
+E.log('START', 'эфиры загружены, скрипт v' .. tostring((pcall(function() return thisScript().version end) and thisScript().version) or '?'))

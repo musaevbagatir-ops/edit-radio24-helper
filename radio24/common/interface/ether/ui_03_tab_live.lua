@@ -29,6 +29,8 @@ local function tt(text)   -- всплывающая подпись у поля
     if imgui.IsItemHovered() then imgui.BeginTooltip(); imgui.TextUnformatted(text); imgui.EndTooltip() end
 end
 
+local cbNoBind, cbAuto, sGap, sEnt, sBind = new.bool(false), new.bool(false), new.int(4), new.int(3), new.float(2.5)
+
 -- ===== панель подключения (как /nmenu), одним рядом по порядку =====
 local function panelRow()
     local st = E.st
@@ -147,7 +149,7 @@ local function drawCallers()
     imgui.EndChild()
 end
 
-local function tabLive()
+local function tabLiveBody()
     local st = E.st
     local th = E.THEMES[st.theme or 0]
     imgui.Text('Статус:')
@@ -197,6 +199,35 @@ local function tabLive()
     imgui.SameLine()
     if imgui.Button('Выйти без прощания##leave', V2(180, 28)) then E.leaveEther() end
     imgui.Spacing()
+    if imgui.Button('Войти без бинда##gonb', V2(190, 26)) then E.startEther(true) end
+    tt('Входит в эфир и ничего не пишет в /t: бинд начала не отправляется.')
+    imgui.SameLine()
+    cbNoBind[0] = E.cfg.noStartBind and true or false
+    if imgui.Checkbox('«Начать эфир» без бинда начала##nb', cbNoBind) then E.cfg.noStartBind = cbNoBind[0]; E.ui.dirty = true end
+    imgui.SameLine()
+    if imgui.Button('Реплики по порядку##runmids', V2(170, 26)) then E.runMids() end
+    tt('Отправляет реплики темы одну за другой с паузой (настройка ниже).')
+    imgui.SameLine()
+    if imgui.Button('Стоп##stopmids', V2(60, 26)) then E.stopMids() end
+    imgui.SameLine()
+    imgui.PushStyleColor(imgui.Col.Button, V4(0.70, 0.15, 0.15, 1))
+    if imgui.Button('Тех. неполадки##tech', V2(150, 26)) then E.techFault() end
+    imgui.PopStyleColor()
+    tt('Сразу пишет в /t «*Технические неполадки*», очищает очередь отправки и останавливает реплики по порядку.')
+    cbAuto[0] = E.cfg.autoMids and true or false
+    if imgui.Checkbox('Реплики сами по порядку после начала эфира (погода, собеседование)##am', cbAuto) then E.cfg.autoMids = cbAuto[0]; E.ui.dirty = true end
+    imgui.PushItemWidth(150)
+    sGap[0] = E.cfg.midGap or 4
+    if imgui.SliderInt('Пауза между репликами, с##mg', sGap, 2, 30) then E.cfg.midGap = sGap[0]; E.ui.dirty = true end
+    imgui.SameLine()
+    sEnt[0] = E.cfg.enterWait or 3
+    if imgui.SliderInt('Ожидание после входа, с##ew', sEnt, 1, 10) then E.cfg.enterWait = sEnt[0]; E.ui.dirty = true end
+    sBind[0] = E.cfg.bindDelay or 2.5
+    if imgui.SliderFloat('Скорость биндов начала и конца: пауза между строками, с##bd', sBind, 1.0, 6.0, '%.1f') then E.cfg.bindDelay = sBind[0]; E.ui.dirty = true end
+    imgui.PopItemWidth()
+    imgui.TextColored(ORANGE, 'Внимание: слишком малые паузы (меньше 3 с) могут привести к «Не флудите», потерянным строкам и сбоям эфира.')
+    if E.midRun then imgui.TextColored(ORANGE, string.format('Реплики идут: %d из %d', E.midRun.i or 0, E.midRun.n or 0)) end
+    imgui.Spacing()
 
     panelRow()
     imgui.Spacing()
@@ -224,6 +255,37 @@ local function tabLive()
 
     drawChat()
     drawCallers()
+end
+
+-- викторина SMS встроена справа от вкладки (на узком окне - кнопкой, как отдельное окно)
+local QW = 400
+local lastChamp
+local function tabLive()
+    local ch = E.quiz and E.quiz.champ
+    if ch ~= lastChamp then   -- победитель викторины сам встаёт в поле «Победитель» (ник без «_»)
+        lastChamp = ch
+        if ch then
+            local n = ch:gsub('_', ' ')
+            E.st.winner = n
+            ffi.fill(B.winner, ffi.sizeof(B.winner)); ffi.copy(B.winner, n)
+        end
+    end
+    local w = imgui.GetContentRegionAvail().x
+    if E.quizDraw and w > 1000 then
+        imgui.BeginChild('##lvleft', V2(w - QW - 8, 0), false)
+        tabLiveBody()
+        imgui.EndChild()
+        imgui.SameLine()
+        imgui.BeginChild('##lvquiz', V2(0, 0), true)
+        imgui.TextColored(ORANGE, 'Викторина SMS')
+        imgui.SameLine(); imgui.TextColored(GRAY, (E.quiz and E.quiz.armed) and 'ждём ответ...' or 'победитель по SMS')
+        imgui.Separator()
+        E.quizDraw()
+        imgui.EndChild()
+    else
+        if imgui.Button('Викторина SMS (окно)##quizopen', V2(220, 24)) then if E.quizToggle then E.quizToggle() end end
+        tabLiveBody()
+    end
 end
 
 -- для следующих частей

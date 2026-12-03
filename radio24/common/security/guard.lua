@@ -7,13 +7,20 @@
 -- работают только /adm, F.A.Q. и оформление; остальное пишет "Нет доступа, ранг заблокирован"). Подписи RSIG/ERSIG считает меню разработчика.
 local RANKS, RSIG = '1', 3522041097 --@ranks
 local ERANKS, ERSIG = '1,2,3,4', 1434457178 --@eranks
+-- v7.33: ранги, которым РАЗРЕШЕНЫ автоотправка и «Следующее» (остальным «Нет доступа»); у разработчика ограничения нет
+local ARANKS, ARSIG = '9,10', 4127664542 --@aranks
+-- v7.33: ранги, которым ЗАКРЫТ помощник подбора объявлений (пусто = всем открыт)
+local HRANKS, HRSIG = '', 4142248977 --@hranks
 GUARD = { token = 'r24ok', rank = nil, nick = '', id = -1, dev = false, locked = true,
     checked = false, checking = false, ranksOk = false, blocked = {}, ranksStr = RANKS, sim = nil,
-    eranksOk = false, eblocked = {}, eranksStr = ERANKS, access = { edit = true, ether = true } }
+    eranksOk = false, eblocked = {}, eranksStr = ERANKS, access = { edit = true, ether = true, auto = false, helper = true },
+    aranksOk = false, aallowed = {}, aranksStr = ARANKS, hranksOk = false, hblocked = {}, hranksStr = HRANKS }
 local E = getfenv(1)
 local REPO_BASE = 'https://raw.githubusercontent.com/musaevbagatir-ops/edit-radio24-helper/main/'   -- второй замок: адрес репозитория зашит и здесь
 local SALT = 'r24:ranks:'
 local ESALT = 'r24:eranks:'
+local ASALT = 'r24:aranks:'
+local HSALT = 'r24:hranks:'
 local DEVA, DEVB = 1114720514, 38514187   -- отпечаток ключа из devmenu.lua
 
 local function hA(s)
@@ -36,16 +43,57 @@ local function parseRanks()
     GUARD.blocked, GUARD.ranksStr = parseSet(RANKS), RANKS
     GUARD.eranksOk = (hA(ESALT .. ERANKS) == ERSIG)
     GUARD.eblocked, GUARD.eranksStr = parseSet(ERANKS), ERANKS
+    GUARD.aranksOk = (hA(ASALT .. ARANKS) == ARSIG)
+    GUARD.aallowed, GUARD.aranksStr = parseSet(ARANKS), ARANKS
+    GUARD.hranksOk = (hA(HSALT .. HRANKS) == HRSIG)
+    GUARD.hblocked, GUARD.hranksStr = parseSet(HRANKS), HRANKS
 end
 parseRanks()
 
 -- что доступно рангу r (nil = всё): эдит и эфиры блокируются отдельными списками; /adm, F.A.Q. и оформление доступны всегда
 local function computeAccess(r)
-    if r == nil then return { edit = true, ether = true } end
+    if r == nil then return { edit = true, ether = true, auto = true, helper = true } end
     return { edit = (GUARD.ranksOk and not GUARD.blocked[r]) and true or false,
-        ether = (GUARD.ranksOk and GUARD.eranksOk and not GUARD.eblocked[r]) and true or false }
+        ether = (GUARD.ranksOk and GUARD.eranksOk and not GUARD.eblocked[r]) and true or false,
+        auto = (GUARD.aranksOk and GUARD.aallowed[r]) and true or false,          -- автоотправка и «Следующее»: только ранги из списка
+        helper = (GUARD.hranksOk and not GUARD.hblocked[r]) and true or false }   -- помощник подбора: закрыт рангам из списка
 end
 GUARD.computeAccess = computeAccess
+
+-- v7.33: ограничения функций по рангу. Разработчик (computeAccess(nil)) их игнорирует.
+GUARD.canAuto = function() local a = GUARD.access; return type(a) == 'table' and a.auto == true end
+GUARD.canHelper = function() local a = GUARD.access; return type(a) ~= 'table' or a.helper ~= false end
+local limSaved = {}   -- настоящие значения настроек, пока функция принудительно выключена
+GUARD.limSaved = limSaved
+local function limitsApply()
+    if type(cfg) ~= 'table' then return end
+    local a = GUARD.access or {}
+    local function force(k, deny)
+        if deny then
+            if limSaved[k] == nil then limSaved[k] = cfg[k] and true or false end
+            if cfg[k] then cfg[k] = false end
+            if type(ui) == 'table' and ui[k] then ui[k][0] = false end
+        elseif limSaved[k] ~= nil then
+            cfg[k] = limSaved[k]
+            if type(ui) == 'table' and ui[k] then ui[k][0] = limSaved[k] end
+            limSaved[k] = nil
+        end
+    end
+    force('helperOn', a.helper == false)
+    force('autoSendMemory', a.auto ~= true)
+    force('autoNext', a.auto ~= true)
+end
+if type(cfgSave) == 'function' then   -- в файл пишем настоящие значения, а не принудительно выключенные
+    local oldCfgSave = cfgSave
+    cfgSave = function(...)
+        local tmp = {}
+        for k, v in pairs(limSaved) do tmp[k] = cfg[k]; cfg[k] = v end
+        local ok, r = pcall(oldCfgSave, ...)
+        for k, v in pairs(tmp) do cfg[k] = v end
+        if not ok then error(r, 0) end
+        return r
+    end
+end
 
 local function myId()
     local ok, r, id = pcall(sampGetPlayerIdByCharHandle, PLAYER_PED)
@@ -196,17 +244,21 @@ local function installDevSave()
         end
         table.sort(arr)
         local str = table.concat(arr, ',')
-        local sig = hA((ether and ESALT or SALT) .. str)
+        local salt = ({ ether = ESALT, auto = ASALT, helper = HSALT })[which] or SALT
+        local tag = ({ ether = 'eranks', auto = 'aranks', helper = 'hranks' })[which] or 'ranks'
+        local var = ({ ether = 'ERANKS, ERSIG', auto = 'ARANKS, ARSIG', helper = 'HRANKS, HRSIG' })[which] or 'RANKS, RSIG'
+        local sig = hA(salt .. str)
         local path = getWorkingDirectory() .. '\\radio24\\common\\security\\guard.lua'
         local src = readFile(path)
         if not src then return false, 'guard.lua не найден' end
-        local pat = ether and "local ERANKS, ERSIG = '[%d,]*', %d+ %-%-@eranks" or "local RANKS, RSIG = '[%d,]*', %d+ %-%-@ranks"
-        local line = (ether and "local ERANKS, ERSIG = '" or "local RANKS, RSIG = '") .. str .. "', " .. string.format('%d', sig) .. ' --@' .. (ether and 'eranks' or 'ranks')
+        local pat = 'local ' .. var .. " = '[%d,]*', %d+ %-%-@" .. tag
+        local line = 'local ' .. var .. " = '" .. str .. "', " .. string.format('%d', sig) .. ' --@' .. tag
         local n
         src, n = src:gsub(pat, function() return line end, 1)
         if n ~= 1 then return false, 'строка рангов не найдена' end
         if not writeFile(path, src) then return false, 'нет доступа на запись' end
-        if ether then ERANKS, ERSIG = str, sig else RANKS, RSIG = str, sig end
+        if which == 'ether' then ERANKS, ERSIG = str, sig elseif which == 'auto' then ARANKS, ARSIG = str, sig
+        elseif which == 'helper' then HRANKS, HRSIG = str, sig else RANKS, RSIG = str, sig end
         parseRanks()
         return true, str
     end
@@ -276,7 +328,7 @@ main = function()
         if not GUARD.rank then
             shutdown('ранг не определён', 'Не удалось определить ранг через /find. Перезагрузите скрипт (Ctrl+R).')
         end
-        if not (GUARD.ranksOk and GUARD.eranksOk) then shutdown('подпись списка рангов неверна', 'У вас изменены файлы хелпера. Скрипт отключён.') end
+        if not (GUARD.ranksOk and GUARD.eranksOk and GUARD.aranksOk and GUARD.hranksOk) then shutdown('подпись списка рангов неверна', 'У вас изменены файлы хелпера. Скрипт отключён.') end
         GUARD.access = computeAccess(GUARD.rank)   -- заблокированный ранг не выгружает скрипт: он видит только /adm, F.A.Q. и оформление
     end
     GUARD.checked, GUARD.locked = true, false
@@ -293,6 +345,7 @@ main = function()
         while true do
             wait(500)
             if GUARD.dev then GUARD.access = computeAccess(GUARD.sim) end   -- режим "как игрок": доступ по подставленному рангу
+            pcall(limitsApply)
             if GUARD.access.ether == false then pcall(clampEther) end
             local now = spawned()
             if now and not was then

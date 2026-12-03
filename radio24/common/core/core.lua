@@ -39,9 +39,10 @@ cfg = {
     dollarPrefix   = false,  -- false: 1.500.000$   true: $1.500.000
     adIsRow        = true,   -- строка с текстом объявления в меню - тоже пункт списка (влияет на номера пунктов)
     verifyEdit     = true,   -- не отправлять, если сервер не применил правку (в меню остался старый текст)
+    helperOn       = true,   -- помощник подбора объявлений (разбор по ПРО, варианты, комментарии); false: только память, копирование и быстрая правка исходника
     learn          = true,   -- умная память: учиться на моих правках и отказах
 }
-BOOLS = { 'autoRemember', 'autoSendMemory', 'autoNext', 'dollarPrefix', 'adIsRow', 'verifyEdit', 'learn' }
+BOOLS = { 'autoRemember', 'autoSendMemory', 'autoNext', 'dollarPrefix', 'adIsRow', 'verifyEdit', 'learn', 'helperOn' }
 -- подсказки (помощь) включаются отдельно для каждой вкладки меню, по умолчанию ВКЛ
 HINTPAGES = { 'ads', 'estats', 'mem', 'names', 'stray', 'tr', 'auto', 'jrnl', 'tests', 'ctr', 'faq', 'ref', 'cfg' }
 HINTKEYS = {}
@@ -55,6 +56,12 @@ DIR = ''
 CFG_SEP = package.config:sub(1, 1)
 CFG_ROOT = getWorkingDirectory() .. CFG_SEP .. 'radio24' .. CFG_SEP .. 'config' .. CFG_SEP
 CFG_OLD = getWorkingDirectory() .. CFG_SEP .. 'config' .. CFG_SEP
+-- Сервер ПРО: 'tx' (Техас, 01) или 'fl' (Флорида, 02). Выбор лежит в config\radio24_server.txt (переключатель в /adm).
+R24_SERVER = 'tx'
+pcall(function()
+    local f = io.open(CFG_ROOT .. 'radio24_server.txt', 'rb')
+    if f then local v = f:read('*a'); f:close(); if v and v:find('fl', 1, true) then R24_SERVER = 'fl' end end
+end)
 CFG_BLOCKS = { 'core', 'processing', 'learning', 'security', 'interface', 'updates' }
 CFG_BLOCK = {
     ['radio24_settings.txt'] = 'core',
@@ -96,6 +103,11 @@ CFG_BLOCK = {
     ['radio24_upd_tmp.dat'] = 'updates',
 }
 CFG_OLDDIRS = { 'radio24_cfgbak', 'radio24_backup', 'radio24_base', 'radio24_pending' }
+-- данные игрока, которые у каждого сервера свои: для не-Техаса лежат в config\<сервер>\<блок>\
+FL_DATA = {}
+for _, n in ipairs({ 'names', 'trules', 'tags', 'strays', 'cats', 'catpref', 'tests', 'learn', 'learnlog', 'stats', 'people',
+    'auto', 'memory', 'src', 'srclog', 'refseed', 'ctr' }) do FL_DATA['radio24_' .. n .. '.txt'] = true end
+FL_DATA['radio24_contracts.json'] = true   -- контракты у каждого сервера свои
 local cfgMade = {}
 function cfgMkdir(path)
     path = path:gsub('[\\/]+$', '')
@@ -107,9 +119,20 @@ function cfgMkdir(path)
 end
 function cfgPath(name)
     local b = CFG_BLOCK[name]
-    if b then local d = CFG_ROOT .. b .. CFG_SEP; cfgMkdir(d); return d .. name end
+    if b then
+        local root = CFG_ROOT
+        if R24_SERVER ~= 'tx' and FL_DATA[name] then root = CFG_ROOT .. R24_SERVER .. CFG_SEP end
+        local d = root .. b .. CFG_SEP; cfgMkdir(d); return d .. name
+    end
     if name:find('[\\/]') then local d = CFG_ROOT .. 'updates' .. CFG_SEP; cfgMkdir(d); return d .. name end   -- подпапки обновлений
     cfgMkdir(CFG_ROOT); return CFG_ROOT .. name
+end
+function r24SetServer(id)   -- сохранить выбор сервера (перезагрузку делает вызывающий)
+    cfgMkdir(CFG_ROOT)
+    local f = io.open(CFG_ROOT .. 'radio24_server.txt', 'wb')
+    if not f then return false end
+    f:write(id == 'fl' and 'fl' or 'tx'); f:close()
+    return true
 end
 local function cfgExists(p) local f = io.open(p, 'rb'); if f then f:close(); return true end return false end
 local function cfgMove(old, new)

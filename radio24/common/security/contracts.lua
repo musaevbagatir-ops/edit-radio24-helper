@@ -1,6 +1,8 @@
 -- radio24/common/security/contracts.lua: активные контракты с сайта Radio24. Общее окружение модулей, см. radio24_helper.lua
 ---------------------------------------------------------------------
--- КОНТРАКТЫ: https://radio24.the-waynes.ru/api/contracts (открытый JSON, без входа).
+-- КОНТРАКТЫ Техаса (01): https://radio24.the-waynes.ru/api/contracts (открытый JSON, без входа).
+-- КОНТРАКТЫ Флориды (02): тема форума https://forum.onlinerp.com/threads/1297515/ (таблица в первом сообщении, см. ctrParseForum).
+-- Список у каждого сервера свой: кэш radio24_contracts.json лежит в config\fl\security\ и помечен #SRC=forum.
 -- Хелпер сам скачивает список (в фоне, окно curl.exe скрыто, игра не подвисает), хранит копию в
 -- radio24_contracts.json и для каждого объявления пишет: контракт ЕСТЬ / НЕТ / не требуется.
 -- Совпадение ищется по названию из контракта (в кавычках или [скобках], общие слова "семья/клуб/shop" не считаются)
@@ -8,6 +10,7 @@
 ---------------------------------------------------------------------
 CTR = {
     url = 'https://radio24.the-waynes.ru/api/contracts',
+    urlFl = 'https://forum.onlinerp.com/threads/1297515/',
     list = {}, at = 0, ver = 0, err = '', busy = false, okOnce = false,
     on = true, interval = 300,
     kw = {}, alias = {}, cache = {}, cacheN = 0,
@@ -74,11 +77,160 @@ function ctrParse(raw)
     return list
 end
 
+-- FL-FORUM-BEGIN: контракты Флориды (02) из темы форума, таблица «Действующие контракты» (время окончания по МСК)
+CTR_FL_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+
+local function ctrCivilDays(y, m, d)   -- дней от 1970-01-01 до даты (григорианский календарь)
+    if m <= 2 then y = y - 1 end
+    local era = math.floor(y / 400)
+    local yoe = y - era * 400
+    local mp = (m + 9) % 12
+    local doy = math.floor((153 * mp + 2) / 5) + d - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+end
+
+-- HTML ячейки -> простой текст (UTF-8): без тегов, сущности раскрыты, невидимые символы убраны
+local function ctrHtmlText(s)
+    s = s:gsub('<[Bb][Rr]%s*/?>', ' ')
+    s = s:gsub('<[^>]*>', '')
+    s = s:gsub('&#(%d+);', function(n)
+        n = tonumber(n)
+        if not n or n > 65535 or n == 8203 or n == 173 then return '' end
+        if n == 160 then return ' ' end
+        if n < 128 then return string.char(n) end
+        return utf8char(n)
+    end)
+    s = s:gsub('&nbsp;', ' '):gsub('&quot;', '"'):gsub('&lt;', '<'):gsub('&gt;', '>')
+    s = s:gsub('&laquo;', utf8char(171)):gsub('&raquo;', utf8char(187)):gsub('&ldquo;', utf8char(8220)):gsub('&rdquo;', utf8char(8221))
+    s = s:gsub('&amp;', '&')
+    s = s:gsub('\226\128[\139\140\141]', ''):gsub('\239\187\191', ''):gsub('\194\173', ''):gsub('\194\160', ' ')
+    s = s:gsub('%s+', ' ')
+    return (s:gsub('^ ', ''):gsub(' $', ''))
+end
+
+-- название контракта: любые кавычки -> "обычные", пробел перед открывающей кавычкой (Клуб"Rampage" -> Клуб "Rampage")
+local function ctrFixTitle(t)
+    t = t:gsub('\226\128[\156\157\158\159]', '"'):gsub('\194[\171\187]', '"'):gsub('\226\128\179', '"')
+    local q = t:find('"', 1, true)
+    if q and q > 1 and t:sub(q - 1, q - 1) ~= ' ' then t = t:sub(1, q - 1) .. ' ' .. t:sub(q) end
+    return (t:gsub('%s+', ' '))
+end
+
+-- html темы -> список контрактов (как у ctrParse, строки в CP1251) или nil, причина
+function ctrParseForum(html)
+    if type(html) ~= 'string' or #html < 300 then return nil, T('пустой ответ форума') end
+    if not (html:find('Актуальные контракты', 1, true) or html:find('Рекламируемый объект', 1, true)) then
+        return nil, T('вместо темы пришла другая страница (защита форума или неверный адрес)')
+    end
+    local body = html
+    local a = html:find('bbWrapper', 1, true)
+    if a then
+        body = html:sub(a)
+        local e = body:find('</article>', 1, true)
+        if e then body = body:sub(1, e) end
+    end
+    local list, used = {}, {}
+    for row in body:gmatch('<[Tt][Rr][^>]*>.-</[Tt][Rr]>') do
+        local c = {}
+        for cell in row:gmatch('<[Tt][DdHh][^>]*>(.-)</[Tt][DdHh]>') do c[#c + 1] = ctrHtmlText(cell) end
+        if #c >= 3 and c[1] ~= '' then
+            local d, mo, y, h, mi = c[3]:match('(%d+)%.(%d+)%.(%d+)%D-(%d+):(%d+)')
+            if not d then
+                d, mo, y = c[3]:match('(%d+)%.(%d+)%.(%d+)')
+                h, mi = 23, 59                                  -- дата без времени: до конца суток
+            end
+            d, mo, y, h, mi = tonumber(d), tonumber(mo), tonumber(y), tonumber(h), tonumber(mi)
+            if d and mo and y and h and mi and mo >= 1 and mo <= 12 and d >= 1 and d <= 31 and h <= 23 and mi <= 59 then
+                if y < 100 then y = y + 2000 end
+                local et = ctrCivilDays(y, mo, d) * 86400 + h * 3600 + mi * 60 - 3 * 3600   -- МСК -> UTC
+                local title = ctrFixTitle(c[1])
+                local signer = c[4] or ''
+                if signer == '-' or signer == '\226\128\148' then signer = '' end
+                local cat = T('Прочее')
+                if title:find('Семь', 1, true) then cat = T('Семьи')
+                elseif title:find('Бизнес', 1, true) then cat = T('Бизнес')
+                elseif title:find('луб', 1, true) then cat = T('Организации') end
+                local key, hsh = title .. '|' .. et, 7
+                for i = 1, #key do hsh = (hsh * 31 + key:byte(i)) % 1000000007 end
+                while used[hsh] do hsh = hsh + 1 end
+                used[hsh] = true
+                list[#list + 1] = { id = hsh, title = u8:decode(title), signer = u8:decode(signer), loc = u8:decode(c[2] or ''),
+                    cat = cat, ad = '', st = et - 7 * 86400, et = et }
+            end
+        end
+    end
+    return list
+end
+
+-- список -> JSON того же вида, что у API Техаса (кэш читает обычный ctrParse)
+local function ctrJq(s)
+    s = u8(tostring(s or ''))
+    s = s:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('%c', ' ')
+    return '"' .. s .. '"'
+end
+function ctrToJson(list)
+    local out = {}
+    for _, c in ipairs(list) do
+        out[#out + 1] = string.format('{"id":%d,"signer":%s,"title":%s,"location":%s,"category":%s,"start_time":%d,"end_time":%d}',
+            c.id, ctrJq(c.signer), ctrJq(c.title), ctrJq(c.loc), ctrJq(c.cat), c.st or 0, c.et)
+    end
+    return '{"success":true,"count":' .. #list .. ',"contracts":[' .. table.concat(out, ',') .. ']}'
+end
+
+-- загрузка темы форума (curl в скрытом окне, запасной вариант requests); mode 'auto' - вызов из таймера (общий интервал CTR.interval, без отдельных ограничений)
+function ctrRefreshForum(mode)
+    CTR.busy = true
+    lua_thread.create(function()
+        local tmp = cfgPath('radio24_contracts_dl.json')
+        pcall(os.remove, tmp); pcall(os.remove, tmp .. '.done')
+        local cmd = 'cmd /c curl.exe -s -L --ssl-no-revoke -m 30 -A "' .. CTR_FL_UA .. '" -H "Accept-Language: ru-RU,ru;q=0.9" -o "' .. tmp
+            .. '" "' .. CTR.urlFl .. '" & echo 1> "' .. tmp .. '.done"'
+        pcall(function() ffi.C.WinExec(cmd, 0) end)
+        for _ = 1, 70 do
+            wait(500)
+            local dn = io.open(tmp .. '.done', 'rb')
+            if dn then dn:close(); break end
+        end
+        pcall(os.remove, tmp .. '.done')
+        local html
+        local f = io.open(tmp, 'rb')
+        if f then html = f:read('*a'); f:close() end
+        pcall(os.remove, tmp)
+        local list, why = ctrParseForum(html)
+        if not list then
+            local ok, requests = pcall(require, 'requests')
+            if ok and requests then
+                local ok2, r = pcall(function() return requests.get(CTR.urlFl, { headers = { ['User-Agent'] = CTR_FL_UA } }) end)
+                if ok2 and r and r.status_code == 200 and r.text then list, why = ctrParseForum(r.text) end
+            end
+        end
+        if list then
+            CTR.list, CTR.at, CTR.err = list, os.time(), ''
+            CTR.ver = CTR.ver + 1
+            pcall(function()
+                local out = r24OpenW(cfgPath('radio24_contracts.json'), 'wb')
+                if out then out:write('#AT=', tostring(os.time()), '\n#SRC=forum\n', ctrToJson(list)); out:close() end
+            end)
+            if not CTR.okOnce then
+                CTR.okOnce = true
+                say(T('Контракты Флориды (форум) загружены, активных: ') .. #ctrActive())
+            end
+        else
+            CTR.err = T('Не удалось получить контракты Флориды с форума: ') .. tostring(why or T('нет ответа')) .. T('. Используется сохранённая копия.')
+            if not CTR.errSaid then CTR.errSaid = true; say(CTR.err, 0xFFFF6666) end
+        end
+        CTR.busy = false
+    end)
+end
+-- FL-FORUM-END
+
 ---------------------------------------------------------------------
 -- Загрузка: curl.exe (есть в Windows 10+) в скрытом окне, запасной вариант - библиотека requests
 ---------------------------------------------------------------------
-function ctrRefresh()
+function ctrRefresh(mode)
     if CTR.busy then return end
+    if R24_SERVER == 'fl' then return ctrRefreshForum(mode) end   -- Флорида: контракты из темы форума
     CTR.busy = true
     lua_thread.create(function()
         local tmp = cfgPath('radio24_contracts_dl.json')
@@ -129,6 +281,8 @@ function ctrLoadCache()
         if not f then return end
         local raw = f:read('*a')
         f:close()
+        -- кэш чужого сервера не берём: у Флориды он помечен #SRC=forum, у Техаса метки нет (раньше во Флориде лежала копия Техаса)
+        if (R24_SERVER == 'fl') ~= (raw:find('#SRC=forum', 1, true) ~= nil) then return end
         local list = ctrParse(raw)
         if list then
             CTR.list = list

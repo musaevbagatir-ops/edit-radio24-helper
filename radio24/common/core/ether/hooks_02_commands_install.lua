@@ -9,6 +9,7 @@ local tr = E._L.tr
 -- возврат: nil = без изменений, строка = заменить команду, false = не отправлять
 function E.onSendCommand(cmd)
     local low = cmd:lower()
+    if low:match('^/t%s') or low:match('^/nmenu') or low:match('^/[iu]n?cas') or low:match('^/offcas') or low:match('^/cas%s') or low:match('^/numether') or low:match('^/audience') then pcall(E.logC, 'CMD', cmd) end
     if low:match('^/nmenu%s*$') then
         if E.active() then E.wantMenu = os.clock() end
         return nil
@@ -31,6 +32,7 @@ end
 -- Вход и выход из эфира: серверная панель /nmenu (диалог News Panel id 66), пункт 1.
 function E.panelPick(item)
     E.autoPick = { item = item or 0, t = os.clock() }
+    E.log('PANEL', 'вход/выход: пункт ' .. tostring(item or 0))
     E.cmd('/nmenu')
 end
 
@@ -47,6 +49,7 @@ function E.onDialog(id, style, title, b1, b2, text)
     if ap and os.clock() - ap.t < 5 and style == 2 and type(title) == 'string' and title:find('News Panel', 1, true) then
         E.autoPick = nil
         E.wantMenu = nil
+        E.log('PANEL', 'News Panel: выбран пункт ' .. tostring(ap.item))
         pcall(lua_thread.create, function() wait(250); pcall(sampSendDialogResponse, id, 1, ap.item, '') end)
         return false
     end
@@ -101,6 +104,7 @@ function E.install()
             return false
         end
         if E.active() then local okc, ec = pcall(E.onChat, text); if not okc then E.logErr('onChat', ec) end end
+        if E.active() and E.quizOnChat then pcall(E.quizOnChat, text) end   -- v7.33: SMS-викторина
         if ps then return ps(color, text) end
     end
     sev.onShowDialog = function(id, style, title, b1, b2, text)

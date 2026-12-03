@@ -2,6 +2,21 @@
 function loadAd(ad, author)
     S.author = author or ''
     S.original = trim(ad or '')
+    if cfg.helperOn == false then
+        -- помощник подбора выключен (другой сервер/другое ПРО): без разбора, без комментариев; остаются память и исходник
+        local v0 = {}
+        local mem0 = memGet(S.original)
+        if mem0 then v0[#v0 + 1] = { label = T('Из памяти'), text = mem0, mem = true } end
+        v0[#v0 + 1] = { label = T('Исходник'), text = S.original, raw = true }
+        S.variants, S.notes, S.info, S.reject, S.blocked = v0, {}, {}, {}, false
+        if okUi then
+            setBuf(srcBuf, S.original)
+            setBuf(editBuf, v0[1].text)
+            setBuf(rejBuf, '')
+            setBuf(admBuf, ADMIN_PRESETS[1])
+        end
+        return
+    end
     local vars, notes, info = buildVariants(S.original)
     S.variants, S.notes, S.info, S.reject = vars, notes, info, info.reject or {}
     for _, h in ipairs(statHints(S.original)) do

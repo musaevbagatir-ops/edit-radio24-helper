@@ -1,4 +1,4 @@
--- Radio24 Ether / ui, часть 3б из 5: вкладка «Рекламные паузы» (контракты, включённые в рекламные паузы эфира).
+-- Radio24 Ether / ui, часть 3б из 5: вкладка «Рекламные паузы» (ручной список пауз: добавил, отметил, запустил).
 local E = ETHER
 -- локальные имена соседних частей (передаются через E._L)
 if E._L.B == nil then return end
@@ -6,57 +6,47 @@ local GRAY, ORANGE, GREEN, RED = E._L.GRAY, E._L.ORANGE, E._L.GREEN, E._L.RED
 local V2 = E._L.V2
 local imgui = E._L.imgui
 local new = E._L.new
+local ffi = require('ffi')
 
-local pzBools, selBools = {}, {}
+local pzBools = {}
 local tmB, auB, mnI = new.bool(false), new.bool(false), new.int(10)
+local pzBuf = new.char[256]()
 local function pzBool(p)   -- «включить в этот эфир»
     if not pzBools[p] then pzBools[p] = new.bool(not E.pauseOff[p]) end
     return pzBools[p]
 end
-local function selBool(key)   -- «контракт идёт паузой»
-    if not selBools[key] then selBools[key] = new.bool(false) end
-    return selBools[key]
-end
-local function toU8(s) local ok, r = pcall(u8, s or ''); return ok and r or tostring(s or '') end
 local function esc(s) return (tostring(s):gsub('%%', '%%%%')) end
+local function addFromBuf()
+    if E.pzAdd(ffi.string(pzBuf)) then ffi.fill(pzBuf, ffi.sizeof(pzBuf), 0)
+    else E.say('Пауза не добавлена: пустой текст или такая уже есть.') end
+end
 
 local function tabPauses()
-    imgui.TextWrapped('Контракты, включённые в рекламные паузы эфира. Отметь контракты, которые проводишь паузой: они попадут в список «Паузы в этом эфире» и уйдут в /t кнопкой запуска. Список активных контрактов тот же, что во вкладке «Контракты» в /edit.')
+    imgui.TextWrapped('Рекламные паузы эфира. Впиши текст паузы вручную и нажми «Добавить»: список сохраняется между запусками. Отмеченные галочкой паузы уйдут в /t кнопкой запуска.')
     imgui.Spacing()
 
-    local act = {}
-    if type(ctrActive) == 'function' then
-        local ok, r = pcall(ctrActive)
-        if ok and type(r) == 'table' then act = r end
-    end
-    imgui.TextColored(ORANGE, '1. Активные контракты (' .. #act .. ')')
-    E.uih.tipS('pauses', 'Отметь галочкой контракт, который идёт рекламной паузой. Цвет: меньше часа до конца - оранжевый, меньше 15 минут - красный.')
+    imgui.TextColored(ORANGE, '1. Добавить паузу вручную')
+    E.uih.tipS('pauses', 'Впиши рекламный текст паузы (до 255 символов) и нажми «Добавить» или Enter. Кнопка «Из буфера» вставляет скопированный текст в поле.')
+    imgui.PushItemWidth(-250)
+    local enter = imgui.InputText('##pznew', pzBuf, ffi.sizeof(pzBuf), imgui.InputTextFlags.EnterReturnsTrue)
+    imgui.PopItemWidth()
     imgui.SameLine()
-    local busy = type(CTR) == 'table' and CTR.busy
-    if imgui.Button((busy and 'Загружаю...' or 'Обновить контракты') .. '##pzref', V2(170, 22)) then
-        if type(ctrRefresh) == 'function' then pcall(ctrRefresh) end
+    local clicked = imgui.Button('Добавить##pzadd', V2(110, 22))
+    imgui.SameLine()
+    if imgui.Button('Из буфера##pzclip', V2(110, 22)) then
+        local ok, c = pcall(imgui.GetClipboardText)
+        if ok and c ~= nil then
+            local s = ffi.string(c):gsub('[\r\n]+', ' ')
+            ffi.fill(pzBuf, ffi.sizeof(pzBuf), 0)
+            ffi.copy(pzBuf, s, math.min(#s, ffi.sizeof(pzBuf) - 1))
+        end
     end
-    imgui.BeginChild('##pzctr', V2(-1, 190), true)
-    if #act == 0 then imgui.TextColored(GRAY, 'Активных контрактов нет или список не загружен (кнопка «Обновить контракты»).') end
-    for i, c in ipairs(act) do
-        local on = E.isPauseContract(c)
-        local b = selBool(E.pzKey(c))
-        b[0] = on
-        if imgui.Checkbox('##pzs' .. i, b) then E.setPauseContract(c, b[0]) end
-        imgui.SameLine()
-        local left = ''
-        if type(ctrLeft) == 'function' and c.et then local okl, r = pcall(ctrLeft, c.et); if okl and r then left = ', ' .. tostring(r) end end
-        local lsec = (c.et or 0) - os.time()
-        imgui.PushStyleColor(imgui.Col.Text, (lsec < 900) and RED or ((lsec < 3600) and ORANGE or GREEN))   -- меньше часа - оранжевый, меньше 15 минут - красный
-        imgui.TextWrapped(esc(toU8(c.title) .. '   ' .. toU8(c.signer) .. ' | ' .. toU8(c.loc) .. ' | ' .. toU8(c.cat) .. (c.et and (' | до ' .. os.date('%d.%m %H:%M', c.et)) or '') .. left))
-        imgui.PopStyleColor()
-    end
-    imgui.EndChild()
+    if enter or clicked then addFromBuf() end
 
     imgui.Spacing()
     local pz = E.pauses()
     imgui.TextColored(ORANGE, '2. Паузы в этом эфире: ' .. #pz)
-    E.uih.tipS('pauses', 'Выбранные контракты. Снимай галочки у лишних и жми «Запустить рекламную паузу»: в /t уйдёт «[Рекламная пауза] текст».')
+    E.uih.tipS('pauses', 'Твои паузы. Снимай галочки у лишних и жми «Запустить рекламную паузу»: в /t уйдёт «[Рекламная пауза] текст». Крестик удаляет паузу из списка.')
     if #pz > 0 then
         imgui.SameLine()
         if imgui.Button('Запустить рекламную паузу##rp', V2(240, 26)) then E.runPauses() end
@@ -65,11 +55,13 @@ local function tabPauses()
             imgui.Checkbox('##pz' .. i, bl)
             E.pauseOff[p] = not bl[0]
             imgui.SameLine()
+            if imgui.Button('X##pzd' .. i, V2(22, 20)) then E.pzDel(i); break end
+            imgui.SameLine()
             imgui.TextWrapped(esc(p))
         end
         if #pz > 3 then imgui.TextColored(ORANGE, 'По ППЭ за эфир проводят 1-2 паузы (3 при контракте на 3 паузы): сними галочки с лишних.') end
     else
-        imgui.TextColored(GRAY, 'Пока нет: отметь контракты выше.')
+        imgui.TextColored(GRAY, 'Пока нет: впиши текст паузы выше и нажми «Добавить».')
     end
     imgui.Spacing()
     imgui.TextColored(ORANGE, '3. Пауза по таймеру')
@@ -85,7 +77,7 @@ local function tabPauses()
     local pr = E.pzRemain and E.pzRemain()
     if pr then imgui.TextColored(GRAY, pr > 0 and string.format('До паузы: %d:%02d', math.floor(pr / 60), pr % 60) or 'Время паузы пришло.') end
     imgui.Spacing()
-    imgui.TextColored(GRAY, 'Текст паузы: рекламный текст контракта (если сайт его отдаёт), иначе название контракта. В /t уходит «[Рекламная пауза] текст».')
+    imgui.TextColored(GRAY, 'Текст паузы - то, что ты впишешь выше. В /t уходит «[Рекламная пауза] текст».')
 end
 
 -- для следующих частей

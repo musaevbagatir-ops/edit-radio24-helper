@@ -10,7 +10,6 @@ local B = {
     alpha = new.float(E.cfg.alpha), round = new.int(E.cfg.round), delay = new.int(E.cfg.delay),
     edit = new.bool(true), eth = new.bool(true), aud = new.bool(E.cfg.audAuto ~= false), spy = new.bool(E.cfg.spy and true or false),
     hkad = new.bool(E.cfg.hkAdOnly ~= false), adn = new.bool(E.cfg.adNotify ~= false),
-    hud = new.bool(E.cfg.hudOn ~= false), hudx = new.int(E.cfg.hudX or 99), hudy = new.int(E.cfg.hudY or 56),
 }
 
 -- /adm: открыть/закрыть общее меню; fn - как открыть окно /edit (задаёт app.lua). tab: 'home' | 'set' | 'upd' | 'style' | 'faq'
@@ -37,6 +36,18 @@ local function halfW()
     return (ok and type(v) == 'number' and v > 200) and (v - 10) / 2 or 320
 end
 
+-- выбор сервера: обычно определяется сам (server_detect.lua); вручную только у разработчика: кнопки в меню разработчика
+-- (dev/dev_02_access.lua, вкладка «Обзор», srvPickDev), здесь остался только E.setServer
+function E.setServer(id, manual)
+    if id == (R24_SERVER or 'tx') then return end
+    if manual and type(r24SrvLock) == 'function' then r24SrvLock(true) end
+    if type(r24SetServer) == 'function' and r24SetServer(id) then
+        sayH(T('Сервер: ') .. (id == 'fl' and T('Флорида') or T('Техас')) .. T('. Скрипт перезагружается...'), 0xFF66CCFF)
+        E.ui.hub[0] = false
+        if type(win) ~= 'nil' then pcall(function() win[0] = false end) end
+        lua_thread.create(function() wait(400); thisScript():reload() end)
+    end
+end
 local function tabHome()
     imgui.Spacing()
     local w = halfW()
@@ -46,7 +57,7 @@ local function tabHome()
     if (E.adCount or 0) > 0 and imgui.Button('Сбросить счётчик объявлений##adcnt0', V2(240, 22)) then E.adReset() end
     imgui.Spacing()
     local editOn = type(cfg) == 'table' and cfg.enabled
-    if E.editBlocked() then imgui.TextColored(U.RED, '/edit: заблокирован (ранг)')
+    if E.editBlocked() then imgui.TextColored(U.RED, (GUARD and GUARD.access and GUARD.access.edit == false) and '/edit: заблокирован (ранг)' or '/edit: пока недоступен на этом сервере')
     else imgui.TextColored(editOn and U.GREEN or U.GRAY, editOn and '/edit: включён' or '/edit: выключен') end
     if E.rankBlocked() then imgui.TextColored(U.RED, '/nmenu: заблокирован (ранг)')
     elseif not E.allowed() then imgui.TextColored(U.GRAY, '/nmenu: в разработке')
@@ -76,7 +87,7 @@ local function tabSettings()
         if type(HLP) == 'table' and HLP.setAll then HLP.setAll(false) end
         E.hintSetAll(false)
     end
-    imgui.TextWrapped('Автообновление: вкладка «Обновление». Цвета, прозрачность и размер окон: вкладка «Оформление».')
+    imgui.TextWrapped('Автообновление: вкладка «Обновление». Цвета, прозрачность, размер окон и мини-панель справа: вкладка «Оформление».')
 
     sect('Горячие клавиши')
     imgui.TextWrapped('«Назначить», затем нажми клавишу (Esc - отмена). Клавиши не срабатывают, пока открыт чат, диалог или поле ввода. По умолчанию назначена только R для /edit: она открывает /edit после уведомления о новом объявлении.')
@@ -91,15 +102,8 @@ local function tabSettings()
         if imgui.Button('Сбросить##hkclr' .. h.id, V2(90, 22)) then E.hkClear(h.id) end
     end
     B.hkad[0] = E.cfg.hkAdOnly ~= false
-    B.adn[0] = E.cfg.adNotify ~= false
+    E.cfg.adNotify = true; E.cfg.audAuto = true; E.cfg.spy = true   -- всегда включено
     if imgui.Checkbox('Клавиша /edit работает только в течение минуты после уведомления об объявлении##hkad', B.hkad) then E.cfg.hkAdOnly = B.hkad[0]; E.ui.dirty = true end
-    if imgui.Checkbox('Заменять синюю строку «Пришло новое объявление» уведомлением R24EDIT##adn', B.adn) then E.cfg.adNotify = B.adn[0]; E.ui.dirty = true end
-    B.hud[0] = E.cfg.hudOn ~= false
-    if imgui.Checkbox('Мини-панель справа: в редакции, отправлено, скорость, заработок##hud', B.hud) then E.cfg.hudOn = B.hud[0]; E.save() end
-    if E.cfg.hudOn ~= false then
-        if imgui.SliderInt('Мини-панель: правый край, % ширины экрана##hudx', B.hudx, 10, 100) then E.cfg.hudX = B.hudx[0]; E.hudDirtyAt = os.clock() end
-        if imgui.SliderInt('Мини-панель: верх, % высоты экрана##hudy', B.hudy, 0, 95) then E.cfg.hudY = B.hudy[0]; E.hudDirtyAt = os.clock() end
-    end
 
     sect('/edit - хелпер объявлений')
     if E.editBlocked() then
@@ -107,9 +111,17 @@ local function tabSettings()
     elseif imgui.Checkbox('Хелпер /edit включён##setedit', B.edit) then E.setEdit(B.edit[0]) end
     if type(ui) == 'table' and type(SETTING_LABELS) == 'table' and type(SETTING_ORDER) == 'table' then
         for _, k in ipairs(SETTING_ORDER) do
-            if ui[k] and SETTING_LABELS[k] then
+            if ui[k] and SETTING_LABELS[k] and type(r24ForcedLabel) == 'function' and r24ForcedLabel(SETTING_LABELS[k]) then
+                cfg[k] = true; ui[k][0] = true   -- всегда включено, в меню не показываем
+            elseif ui[k] and SETTING_LABELS[k] then
                 if imgui.Checkbox(SETTING_LABELS[k] .. '##set_' .. k, ui[k]) then
+                    local A = (type(GUARD) == 'table' and GUARD.access) or {}
+                    if ui[k][0] and ((k == 'helperOn' and A.helper == false) or ((k == 'autoSendMemory' or k == 'autoNext') and A.auto ~= true)) then
+                        ui[k][0] = false
+                        pcall(sayE or say, T('Нет доступа: ваш ранг не входит в список разрешённых для этой функции.'), 0xFFFF6666)
+                    end
                     cfg[k] = ui[k][0]
+                    if k == 'helperOn' and S and S.original and S.original ~= '' and type(loadAd) == 'function' then pcall(loadAd, S.original, S.author) end
                     if type(cfgSave) == 'function' then cfgSave() end
                 end
             end
@@ -123,9 +135,6 @@ local function tabSettings()
         imgui.TextColored(U.GRAY, 'Эфиры: в разработке')
     else
         if imgui.Checkbox('Эфиры включены##seteth', B.eth) then E.setEther(B.eth[0]) end
-        if imgui.Checkbox('Обновлять число слушателей автоматически##setaud', B.aud) then E.cfg.audAuto = B.aud[0]; E.ui.dirty = true end
-        if imgui.Checkbox('Писать в лог строки чата про звонки и эфир (для настройки)##setspy', B.spy) then E.cfg.spy = B.spy[0]; E.ui.dirty = true end
-        if imgui.SliderInt('Пауза между сообщениями в /t, мс##setdl', B.delay, 1000, 6000) then E.cfg.delay = B.delay[0]; E.ui.dirty = true end
     end
 end
 

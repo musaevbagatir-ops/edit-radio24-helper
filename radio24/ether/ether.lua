@@ -30,9 +30,11 @@ local PARTS = {
     'ether/forum/forum_02_status',
     'common/interface/ether/ui_03d_tab_forum',
     'common/interface/ether/ui_03e_preflight',
+    'common/interface/ether/ui_03f_tab_log',
     'common/interface/hub/hub_02c_report',
     'ether/tests/tests_01_ether',
     'common/interface/ether/ui_05_minihud',   -- v7.22: мини-панель на экране (окно без заголовка)
+    'common/interface/ether/ui_06_quiz',   -- v7.22: мини-панель на экране (окно без заголовка)
 }
 ETHER.loaded = {}
 for _, name in ipairs(PARTS) do

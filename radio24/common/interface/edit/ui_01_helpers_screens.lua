@@ -169,6 +169,7 @@ if okUi then
     -- Экран 3: действия над выбранным объявлением
     -----------------------------------------------------------------
     local function drawCheck(text)
+        if cfg.helperOn == false then return end
         if S.chkKey ~= (S.original .. '\1' .. text) or os.clock() - (S.chkAt or 0) > 0.5 then
             S.chkKey, S.chkAt = S.original .. '\1' .. text, os.clock()
             local ok, res = pcall(adCheck, S.original, text)
@@ -192,6 +193,7 @@ if okUi then
 
     -- строка про контракт под текстом объявления
     local function drawContract()
+        if cfg.helperOn == false then return end
         if not CTR or not CTR.on then return end
         local ok, r = pcall(ctrCheck, S.original)
         if not ok or not r then return end
@@ -226,7 +228,7 @@ if okUi then
         imgui.Text('Текст объявления:')
         wrapColored(ORANGE, u8(S.original))
         local best = S.variants[1]
-        if best then
+        if best and (best.mem or cfg.helperOn ~= false) then
             imgui.Spacing()
             imgui.Text(best.mem and 'Из памяти:' or 'Как исправит хелпер:')
             wrapColored(best.mem and BLUE or GREEN, u8(best.text))
@@ -237,12 +239,38 @@ if okUi then
         drawContract()
         imgui.Separator()
 
-        local count = m.opts.admin ~= nil and 4 or 3
+        local off = cfg.helperOn == false
+        if off then
+            -- быстрая правка исходника прямо в меню (помощник выключен)
+            imgui.Text('Быстрая правка (исходник или из памяти, меняй текст здесь):')
+            imgui.InputTextMultiline('##qedit', editBuf, ffi.sizeof(editBuf), ImV2(-1, 60))
+            local qcur = getBuf(editBuf)
+            imgui.TextColored(#qcur > cfg.maxLength and RED or GRAY, #qcur .. ' / ' .. cfg.maxLength)
+            local qw = (availWidth() - 4 * 8) / 5
+            if colorButton('Принять и\nотправить##q1', ImV2(qw, 44), BTN_GREEN) then menuAct('edit', qcur) end
+            imgui.SameLine()
+            if imgui.Button('Запомнить##q2', ImV2(qw, 44)) then
+                if memAdd(S.original, qcur) then say(T('Запомнено.')) end
+            end
+            imgui.SameLine()
+            if imgui.Button('Копировать##q3', ImV2(qw, 44)) then copyClip(qcur) end
+            imgui.SameLine()
+            if imgui.Button('Из буфера##q4', ImV2(qw, 44)) then
+                local t = clipText()
+                if t then setBuf(editBuf, t) end
+            end
+            imgui.SameLine()
+            if imgui.Button('Исходник##q5', ImV2(qw, 44)) then setBuf(editBuf, S.original) end
+            imgui.Separator()
+        end
+        local count = (m.opts.admin ~= nil and 4 or 3) - (off and 1 or 0)
         local w = (availWidth() - 8 * (count - 1)) / count
         if colorButton('Отправить\nкак есть##a1', ImV2(w, 56), BTN_GREEN) then menuAct('send', '') end
         imgui.SameLine()
-        if colorButton('Редактировать\n(варианты)##a2', ImV2(w, 56), BTN_BLUE) then setScreen('edit') end
-        imgui.SameLine()
+        if not off then
+            if colorButton('Редактировать\n(варианты)##a2', ImV2(w, 56), BTN_BLUE) then setScreen('edit') end
+            imgui.SameLine()
+        end
         if colorButton('Удалить\n(с причиной)##a3', ImV2(w, 56), BTN_RED) then setScreen('delete') end
         if m.opts.admin ~= nil then
             imgui.SameLine()
@@ -293,7 +321,7 @@ if okUi then
         end
         if imgui.Button('Запомнить', ImV2(100, 36)) then
             if memAdd(S.original, cur) then
-                local k = learnFrom(S.original, (cur:gsub('[%s%.]+$', '')), true)
+                local k = (cfg.helperOn ~= false) and learnFrom(S.original, (cur:gsub('[%s%.]+$', '')), true) or 0
                 say(T('Запомнено.') .. (k > 0 and (T(' Выучено правил: ') .. k) or ''))
             end
         end
@@ -304,7 +332,7 @@ if okUi then
             local t = clipText()
             if t then setBuf(editBuf, t) end
         end
-        if imgui.Button('Правка из моих изменений -> вкладка \"Правки текста\"', ImV2(-1, 28)) then
+        if cfg.helperOn ~= false and imgui.Button('Правка из моих изменений -> вкладка \"Правки текста\"', ImV2(-1, 28)) then
             local base
             for _, v in ipairs(S.variants) do if not v.mem and not v.src then base = v.text; break end end
             local a, b = TX.draft(base or '', (cur:gsub('[%s%.]+$', '')))

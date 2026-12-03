@@ -1,6 +1,6 @@
 -- Radio24 Ether / ui, часть 5: мини-панель справа на экране (v7.22).
--- Показывает: сколько объявлений в редакции (E.adCount), количество отправленных объявлений, скорость работы (в час, секунд на объявление), время разбора и заработок (E.PAY за обычное, E.PAYVIP за VIP).
--- Окно без заголовка, не двигается и не ловит мышь; положение: /adm -> Настройки -> "Мини-панель" (E.cfg.hudOn, hudX, hudY).
+-- Показывает: сколько объявлений в редакции (E.adCount), количество отправленных объявлений, скорость работы (в час, секунд на объявление), время разбора и заработок: за ПД (ED.pdN/pdV, обнуляется через 20 с после банковского чека) и за день (по серверному едитстату). E.PAY за обычное, E.PAYVIP за VIP.
+-- Окно без заголовка, не двигается и не ловит мышь; положение: /adm -> Оформление -> "Мини-панель на экране" (E.cfg.hudOn, hudX, hudY).
 -- Признак VIP стоит у записи правки (ED.list[i].vip, ставится при выборе объявления из списка по метке [VIP]). Часть создаёт окно, поэтому в /adreload ether её нет.
 local E = ETHER
 if not okUi or type(imgui) ~= 'table' or type(imgui.OnFrame) ~= 'function' then return end
@@ -43,7 +43,8 @@ function E.tempo(now)
     if vip > stat then vip = stat end
     local normal = stat - vip   -- правки без признака VIP (в том числе сделанные вне хелпера, но учтённые сервером) считаем обычными
     return { today = #ts, stat = stat, srv = srv, hour = hour, avg = n > 0 and (sum / n) or nil,
-        vip = vip, normal = normal, money = normal * E.PAY + vip * E.PAYVIP }
+        vip = vip, normal = normal, money = normal * E.PAY + vip * E.PAYVIP,
+        pd = (type(ED) == 'table') and ((ED.pdN or 0) * E.PAY + (ED.pdV or 0) * E.PAYVIP) or 0 }   -- pd: заработок за ПД, money: за день
 end
 
 local function wf(name)
@@ -93,11 +94,8 @@ local function drawHud()
     if n > 0 and t.avg then
         imgui.TextColored(gray, string.format('Разберётся за ~%d мин', math.max(1, math.floor(n * t.avg / 60 + 0.5))))
     end
-    imgui.TextColored(V4(0.55, 0.95, 0.6, 1), 'Заработано: $' .. spaced(t.money))
-    if t.stat > 0 then
-        imgui.TextColored(gray, string.format('  обычные: %d x $%d = $%s', t.normal, E.PAY, spaced(t.normal * E.PAY)))
-        if t.vip > 0 then imgui.TextColored(gray, string.format('  VIP: %d x $%d = $%s', t.vip, E.PAYVIP, spaced(t.vip * E.PAYVIP))) end
-    end
+    imgui.TextColored(V4(0.55, 0.95, 0.6, 1), 'Заработано за PayDay: $' .. spaced(t.pd))
+    imgui.TextColored(V4(0.55, 0.95, 0.6, 1), 'Заработано за день: $' .. spaced(t.money))
 end
 
 imgui.OnFrame(hudVisible, function(self)

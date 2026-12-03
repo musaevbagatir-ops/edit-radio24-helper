@@ -2,6 +2,18 @@
 ---------------------------------------------------------------------
 -- main: только команды чата, горячих клавиш нет
 ---------------------------------------------------------------------
+-- при входе на сервер (ещё до спавна) предупреждаем: первые секунды хелпер сам открывает служебные диалоги (/find, /editstats, /stats)
+pcall(lua_thread.create, function()
+    local t0 = os.clock()
+    while not isSampAvailable() do wait(100) end
+    while os.clock() - t0 < 120 do
+        local ok, gs = pcall(sampGetGamestate)
+        if not ok or gs == 3 then break end   -- 3 = подключён к серверу
+        wait(200)
+    end
+    pcall(sayH, T('Скрипт запускается, не открывайте диалоги пока не придет уведомление об успешном запуске'), 0xFFFFAA33)
+end)
+
 function main()
     while not isSampAvailable() do wait(100) end
     ensureDir()
@@ -35,10 +47,14 @@ function main()
         end
         return false
     end
-    local function editRankBlocked() return GUARD and GUARD.access and GUARD.access.edit == false end
+    local function editRankBlocked() return (GUARD and GUARD.access and GUARD.access.edit == false) or (r24SrvLimited ~= nil and r24SrvLimited('edit') == true) end
     local function guardCmdBlocked()   -- команды эдита: ещё и по рангу (/adm, /adh, /adfaq, /adupd работают у всех)
         if guardHard() then return true end
-        if editRankBlocked() then sayE(T('Нет доступа, ранг заблокирован.'), 0xFFFF6666); return true end
+        if editRankBlocked() then
+            local byRank = GUARD and GUARD.access and GUARD.access.edit == false
+            sayE(T(byRank and 'Нет доступа, ранг заблокирован.' or 'Хелпер /edit пока недоступен на этом сервере.'), 0xFFFF6666)
+            return true
+        end
         return false
     end
 
@@ -173,9 +189,11 @@ function main()
     local function bn(color, s) return '{' .. color .. '}' .. T(s) .. '{E6E6E6}' end
     local function helperBanner()
         sayH(T('Radio24 HELPER v') .. tostring(thisScript().version) .. T(' запущен.   Общее меню: ') .. bn('FFD966', '/adm') .. T('   Справка: ') .. bn('FFD966', '/adfaq'), 0xFFE6E6E6)
+        sayH(T('Сервер ПРО: ') .. (R24_SERVER == 'fl' and T('Флорида (02)') or T('Техас (01)')) .. T('   Сменить: /adm'), 0xFFE6E6E6)
         if not okUi then sayH(T('mimgui не найден - окна недоступны. Установи mimgui.'), 0xFFFF6666) end
         local es
-        if GUARD and GUARD.access and GUARD.access.edit == false then es = bn('FF6666', 'недоступен для вашего ранга')
+        if r24SrvLimited ~= nil and r24SrvLimited('edit') then es = bn('FF6666', 'пока недоступен на этом сервере')
+        elseif GUARD and GUARD.access and GUARD.access.edit == false then es = bn('FF6666', 'недоступен для вашего ранга')
         elseif not cfg.enabled then es = bn('AAAAAA', 'выключен (/adm -> Настройки)')
         else es = bn('66FF66', 'включён') end
         sayE(T('Хелпер объявлений: ') .. es .. T('   Команда: ') .. bn('FFD966', '/edit'), 0xFFE6E6E6)
@@ -225,11 +243,35 @@ function main()
         if okUi then win[0] = true; S.wantTab = 'ctr' else sayH(T('mimgui не найден.'), 0xFFFF6666) end
     end)
 
+    -- автопроверка /editstats при входе в игру (как /find у охраны): после спавна и проверки ранга, тихо (окно закрывается само);
+    -- от серверного числа считается заработок за день и определяются новые сутки
+    lua_thread.create(function()
+        local t0 = os.clock()
+        while type(sampIsLocalPlayerSpawned) == 'function' and not sampIsLocalPlayerSpawned() and os.clock() - t0 < 120 do wait(500) end
+        local t1 = os.clock()
+        while not (GUARD and GUARD.checked) and os.clock() - t1 < 45 do wait(500) end   -- сначала /find
+        wait(11000)                                                                     -- после стартового /stats (8 с)
+        local started = false
+        local function okMsg() if not started then started = true; pcall(sayH, T('Скрипт успешно включен, можете работать'), 0xFF66FF66) end end
+        for _ = 1, 4 do
+            if cfg.enabled and okUi and type(HLP) == 'table' and HLP.edsReq and not editRankBlocked() then
+                if not S.stage and not S.menu and (S.screen == 'idle' or S.screen == 'list') then
+                    pcall(HLP.edsReq)
+                    wait(9000)
+                    okMsg()   -- последний служебный диалог (/editstats) закрыт
+                    if not S.edsAuto and ED.srv then break end
+                end
+            end
+            wait(20000)
+        end
+        okMsg()
+    end)
+
     -- контракты: первая загрузка и обновление по таймеру
     lua_thread.create(function()
         wait(5000)
         while true do
-            if CTR.on then ctrRefresh() end
+            if CTR.on then ctrRefresh('auto') end
             wait(CTR.interval * 1000)
         end
     end)

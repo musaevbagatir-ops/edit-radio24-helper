@@ -40,6 +40,7 @@ function buildCoupon(low)
             -- в списке названий: «т/с 25» (без %), но «т/с 15%» и «а/с 15%»
             name = T('Скидочный купон на покупку ') .. tgt .. ' ' .. pct .. (pct == '25' and '' or '%')
         end
+        if not name and has('одежд') then name = T('Скидочный купон на Одежду ') .. (pct or '15') .. '%' end   -- v7.33
     end
     if not name then
         local m = mult or '2'

@@ -267,12 +267,24 @@ end
 ---------------------------------------------------------------------
 -- Пары "исходник -> итог" (память + тесты); пары с опечаткой в итоге откладываются отдельно
 ---------------------------------------------------------------------
-local function gotOf(orig)
+-- «по сути одинаково»: без регистра, кавычек, знаков препинания и пробелов
+local function looseKey(s)
+    s = lo(s or '')
+    return (s:gsub('[%s%p\171\187\147\148]+', ''))
+end
+
+-- текст движка; если ЛЮБОЙ его вариант уже совпадает с итогом (хелпер и так справляется) - возвращаем сам итог
+local function gotOf(orig, final)
     local ok, vars = pcall(buildVariants, orig)
     if ok and type(vars) == 'table' then
+        local first
         for _, v in ipairs(vars) do
-            if not v.mem and not v.src then return v.text end
+            if not v.mem and not v.src then
+                first = first or v.text
+                if final and (v.text == final or looseKey(v.text) == looseKey(final)) then return final end
+            end
         end
+        return first
     end
     return nil
 end
@@ -281,7 +293,7 @@ local function collectPairs()
     local raw, P, typo = {}, {}, {}
     for _, e in pairs(MEM) do
         if e.orig and e.final and trim(e.orig) ~= '' and trim(e.final) ~= '' then
-            local got = gotOf(e.orig)
+            local got = gotOf(e.orig, e.final)
             if got then raw[#raw + 1] = { orig = e.orig, final = e.final, got = got, src = T('память') } end
         end
     end
@@ -291,7 +303,7 @@ local function collectPairs()
         for _, t in ipairs(KB.allTests()) do
             local o, f = T(t.inp), T(t.exp)
             if not seen[norm(o)] then
-                local got = gotOf(o)
+                local got = gotOf(o, f)
                 if got then raw[#raw + 1] = { orig = o, final = f, got = got, src = T('тест'), isTest = true } end
             end
         end

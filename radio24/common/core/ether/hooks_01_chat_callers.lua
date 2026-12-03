@@ -124,6 +124,9 @@ function E.onChat(text)
     E.raw[#E.raw + 1] = { t = os.time(), text = text }
     if #E.raw > 80 then table.remove(E.raw, 1) end
     local kind = E.lineKind(text)
+    if kind then pcall(E.logC, 'EVENT', kind .. ': ' .. text) end
+    if has(text, 'Не флудите') then pcall(E.onFlood) end
+    pcall(E.echoCheck, text)
     if kind == 'enter' then
         E.st.onAir = true
         E.st.enterFail = nil

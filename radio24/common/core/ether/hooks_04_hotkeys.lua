@@ -42,6 +42,16 @@ end
 function E.hkFire(h)
     if os.clock() - (E.hkLast or 0) < 0.6 then return end
     if typing() then return end
+    -- с зажатыми Ctrl/Alt/Shift клавиша не срабатывает (Ctrl+R и т.п. - это не наша горячая клавиша)
+    if type(isKeyDown) == 'function' and (isKeyDown(0x11) or isKeyDown(0x12) or isKeyDown(0x10)) then return end
+    -- закрытый раздел (ранг, сервер, выключенный хелпер, блокировка): горячая клавиша молчит
+    if h.id == 'hkEdit' then
+        local okb, blk = pcall(function() return E.editBlocked() or (type(cfg) == 'table' and not cfg.enabled) end)
+        if okb and blk then return end
+    elseif h.id == 'hkEther' then
+        local oka, al = pcall(E.allowed)
+        if oka and not al then return end
+    end
     if h.id == 'hkEdit' then
         if (type(GUARD) == 'table' and GUARD.locked and not GUARD.dev) then return end
         if E.cfg.hkAdOnly ~= false and not (E.adPending and os.clock() - E.adPending < 60) then return end

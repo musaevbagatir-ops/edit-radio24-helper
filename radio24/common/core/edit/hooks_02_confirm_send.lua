@@ -132,6 +132,7 @@ function onShowDialogImpl(id, style, title, b1, b2, text)
         if cnt then
             ED.srv = tonumber(cnt)
             edDay(nil, ED.srv)
+            pcall(edPdSync, ED.srv)
             ED.srvN = #ED.list   -- сколько записей в списке хелпера на момент сверки: дальше едитстат растёт сам
             if S.edsAuto and os.clock() - S.edsAuto < 20 then
                 S.edsAuto = nil          -- обновление запросила сама вкладка: окно не открываем
@@ -200,6 +201,7 @@ function onShowDialogImpl(id, style, title, b1, b2, text)
                 return false
             end
             S.stage = nil
+            pcall(rememberEdit, S.editOrig, S.pendingText)   -- v7.33: страховка: правка всегда попадает в память
             edAdd(nick, S.editOrig, S.pendingText, S.editVip)
             sendEdited(id, menu.opts.send, nick, 1)
             setScreen('wait', T('Объявление исправлено, отправляю...'))
@@ -221,9 +223,9 @@ function onShowDialogImpl(id, style, title, b1, b2, text)
         S.wantTab = 'ads'
         setScreen('actions')
         local mem = S.variants[1] and S.variants[1].mem and S.variants[1].text or nil
-        if cfg.autoSendMemory and type(GUARD) == 'table' and GUARD.dev and GUARD.sim == nil and mem and mem ~= '' and not S.blocked and not S.stage and not S.sending
-            and os.clock() - (S.autoAt or -100) > (AUTO_COOLDOWN or 2.5) then
-            later(AUTO_DELAY or 900, function()
+        if cfg.autoSendMemory and type(GUARD) == 'table' and GUARD.canAuto and GUARD.canAuto() and mem and mem ~= '' and not S.blocked and not S.stage and not S.sending
+            and os.clock() - (S.autoAt or -100) > (AUTO_COOLDOWN or 0.679) then
+            later(AUTO_DELAY or 500, function()
                 local okc, err = pcall(function()
                     -- к моменту срабатывания меню должно быть тем же самым (не заменено списком/другим объявлением)
                     if S.menuSeq ~= seq or not S.menu or S.menu.id ~= id or S.screen ~= 'actions' then return end
@@ -257,6 +259,7 @@ function onShowDialogImpl(id, style, title, b1, b2, text)
                 .. T(' - это не "Редактировать". Объявление могло уйти как есть, правка не применена.'), 0xFFFF6666)
         end
         if S.stage == 'afterEdit' then
+            pcall(rememberEdit, S.editOrig, S.pendingText)   -- v7.33: страховка: правка всегда попадает в память
             edAdd(S.stageNick, S.editOrig, S.pendingText, S.editVip)
             -- сервер сам отправляет исправленное объявление (в чат оно приходит с задержкой), ждём подтверждения
             S.confirm = S.confirm or {}
@@ -306,7 +309,7 @@ function onShowDialogImpl(id, style, title, b1, b2, text)
         -- «Следующее» (только разработчик, cfg.autoNext): список пришёл сразу после отправки/удаления - открываем первое объявление
         if S.nextArm and os.clock() - S.nextArm < 25 then
             S.nextArm = nil
-            if cfg.autoNext and type(GUARD) == 'table' and GUARD.dev and GUARD.sim == nil and #S.items > 0 then
+            if cfg.autoNext and type(GUARD) == 'table' and GUARD.canAuto and GUARD.canAuto() and #S.items > 0 then
                 local lid, lseq = id, S.menuSeq
                 later(500, function()
                     pcall(function()
@@ -374,6 +377,15 @@ sampev.onSendDialogResponse = guard('onSendDialogResponse', function(id, button,
 end)
 
 sampev.onServerMessage = guard('onServerMessage', function(color, text)
+    -- ПД получен (строка «БАНКОВСКИЙ ЧЕК»): через 20 секунд обнуляем заработок за ПД (за день не трогаем)
+    if text and not S.pdArm and lo(stripColors(text)):find(T('банковский чек'), 1, true) then
+        S.pdArm = os.clock()
+        later(20000, function()
+            S.pdArm = nil
+            pcall(edPdReset)
+            say(T('Получен ПД: заработок за ПД обнулён.'), 0xFF66CCFF)
+        end)
+    end
     if text and S.lastCmd and os.clock() - S.lastCmd.at < 2.5 and lo(stripColors(text)):find(T('флуд'), 1, true) then
         local c = S.lastCmd
         S.lastCmd = nil
@@ -449,3 +461,16 @@ sampev.onSendCommand = guard('onSendCommand', function(command)
         if not (S.edsKeepTab and os.clock() - S.edsKeepTab < 8) then S.wantTab = 'ads' end
     end
 end)
+
+-- v7.33: запоминание отправленной правки (для автоотправки позже). Основное запоминание в menuAct; это страховка на любой путь отправки.
+function rememberEdit(orig, final)
+    if not (type(cfg) == 'table' and cfg.autoRemember) or type(memAdd) ~= 'function' then return end
+    orig = trim(tostring(orig or ''))
+    final = trim((tostring(final or ''):gsub('[%s%.]+$', '')))
+    if orig == '' or final == '' then return end
+    if type(memGet) == 'function' then
+        local cur = memGet(orig)
+        if type(cur) == 'string' and (cur == final or (type(norm) == 'function' and norm(cur) == norm(final))) then return end
+    end
+    memAdd(orig, final)
+end
