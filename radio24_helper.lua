@@ -1,6 +1,6 @@
 script_name('Radio24 AdHelper')
 script_author('Bagatir_Wayne')
-script_version('7.23')
+script_version('7.37')
 
 -- Защита от падений lua51.dll (JIT): отключаем JIT-компиляцию для этого скрипта
 if jit then pcall(jit.off, true, true) end
@@ -24,7 +24,7 @@ local ORDER = {
     'edit/processing/brain/st_09_assemble', 'edit/processing/brain/st_10_final', 'edit/tests/tests',
     'edit/learning/memory', 'common/core/state', 'edit/processing/textrules',
     'edit/processing/variants/variants_01_stray_data', 'edit/processing/variants/variants_02_stray_clean', 'edit/processing/variants/variants_03_order_case', 'edit/processing/variants/variants_04_family_recheck', 'edit/processing/variants/variants_05_build', 'edit/processing/variants/variants_06_loadad', 'common/core/edit/dialogs', 'common/core/edit/hooks_01_trace_diag',
-    'common/core/edit/hooks_02_confirm_send', 'edit/processing/reference', 'common/security/contracts',
+    'common/core/edit/hooks_02_confirm_send', 'edit/processing/reference', 'server/server_detect', 'server/fl/fl_01_ref_tests', 'server/fl/fl_02_dict_data', 'server/fl/fl_03_post', 'server/fl/fl_04_fuzzy', 'common/security/contracts',
     'common/interface/faq', 'edit/learning/auto', 'edit/processing/fuzzy/fuzzy_01_skeleton_tags',
     'edit/processing/fuzzy/fuzzy_02_names_ru_cipher', 'common/interface/edit/ui_01_helpers_screens', 'common/interface/edit/ui_02_tabs_ads_memory_ref',
     'common/interface/edit/ui_03_tabs_stray_tags_tests_auto', 'common/interface/edit/ui_04_theme_contracts_settings_menu', 'common/interface/edit/refbook', 'ether/ether',
