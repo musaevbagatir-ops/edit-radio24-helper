@@ -46,3 +46,5 @@ ft/pt	[FT-PT]	audi		r	1
 "Tayota	"Toyota			r	1
 семью любищую	дальних родственников. Просьба связаться			r	1
 Куплю а/м "Spyder" [HW26] и "HOT ROD" и "Monster Truck". Бюджет: свободный	Куплю а/м "Spyder" и "HOT ROD" и "Monster Truck" [HW26]. Бюджет: свободный			r	1
+пилы.	"Пила".			r	1
+на г	на г.			r	1
