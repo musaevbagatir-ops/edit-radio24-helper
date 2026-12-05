@@ -79,6 +79,20 @@ BRAIN.stage('08_tune', function(S)
     end
     toks = out2
 
+    local function qEnd(list, idx)                          -- название из нескольких слов в кавычках: тэг после закрывающей кавычки
+        local function qn(t) return select(2, (t.pre .. t.core .. t.post):gsub('"', '')) end
+        local total = 0
+        for _, t in ipairs(list) do total = total + qn(t) end
+        if total % 2 == 1 then return idx end
+        local q = 0
+        for j = 1, idx do q = q + qn(list[j]) end
+        if q % 2 == 0 then return idx end
+        for j = idx + 1, #list do
+            q = q + qn(list[j])
+            if q % 2 == 0 then return j end
+        end
+        return idx
+    end
     local tags = {}
     for _, k in ipairs({ 'NY', 'HW', 'FT', 'PT' }) do
         if tune[k] then
@@ -90,9 +104,11 @@ BRAIN.stage('08_tune', function(S)
     if #tags > 0 and firstVeh then
         for idx, tk in ipairs(toks) do
             if tk == firstVeh then
-                table.insert(toks, idx + 1, { pre = '', core = '[' .. ((#tags == 2 and tags[1] == 'FT' and tags[2] == 'PT') and 'FT-PT' or table.concat(tags, '/')) .. ']',
-                    post = tk.post })
-                tk.post = ''
+                local e = qEnd(toks, idx)
+                local host = toks[e]
+                table.insert(toks, e + 1, { pre = '', core = '[' .. ((#tags == 2 and tags[1] == 'FT' and tags[2] == 'PT') and 'FT-PT' or table.concat(tags, '/')) .. ']',
+                    post = host.post })
+                host.post = ''
                 break
             end
         end
@@ -100,7 +116,7 @@ BRAIN.stage('08_tune', function(S)
 
     if #tuneParts > 0 and firstVeh then
         local at
-        for idx, tk in ipairs(toks) do if tk == firstVeh then at = idx; break end end
+        for idx, tk in ipairs(toks) do if tk == firstVeh then at = qEnd(toks, idx); break end end
         if at then
             if toks[at + 1] and toks[at + 1].core:match('^%[') then at = at + 1 end
             local host = toks[at]

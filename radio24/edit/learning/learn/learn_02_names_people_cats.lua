@@ -10,6 +10,8 @@ function catPrefLoad()
         end
         f:close()
     end)
+    -- Hawaii: префикс, перенесённый из Техаса, «к/с» -> «к/т»
+    if R24_SERVER == 'hw' and CATPREF[T('костюмы')] == T('к/с') then CATPREF[T('костюмы')] = nil end
 end
 
 -- в готовом тексте заменить префиксы словаря (а/с, к/с) на настроенные

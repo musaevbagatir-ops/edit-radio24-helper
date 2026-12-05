@@ -284,6 +284,9 @@ local function gotOf(orig, final)
                 if final and (v.text == final or looseKey(v.text) == looseKey(final)) then return final end
             end
         end
+        -- то же, что видит прогон тестов: итог fixText; если он уже совпал с итогом - пара исправлена, предлагать нечего
+        local okf, ft = pcall(fixText, orig)
+        if okf and type(ft) == 'string' and final and (ft == final or looseKey(ft) == looseKey(final)) then return final end
         return first
     end
     return nil
@@ -665,7 +668,9 @@ end
 function autoRun()
     local saved = STRAYLOG
     STRAYLOG = {}                                        -- пробные разборы не пишем в журнал
+    AUTO.computing = true
     local ok, err = pcall(autoCompute)
+    AUTO.computing = false
     STRAYLOG = saved
     AUTO.err = ok and '' or tostring(err)
     AUTO.stale = false
@@ -1577,4 +1582,13 @@ ft/pt	[FT-PT]	audi		r	1
         for i = #lst, 1, -1 do if gone[lst[i]] then table.remove(lst, i) end end
         return #rem, skipped + (#cand - #rem)
     end
+end
+
+-- v7.34: любое сохранение правил / лишних слов / названий помечает "Предложения" на пересчёт
+-- (раньше исправленное объявление висело в списке, пока не нажмёшь "Пересчитать")
+do
+    local function mark() if not AUTO.computing then AUTO.stale = true end end
+    if type(straySave) == 'function' then local o = straySave; straySave = function(...) local a, b = o(...); mark(); return a, b end end
+    if type(namesSave) == 'function' then local o = namesSave; namesSave = function(...) local a, b = o(...); mark(); return a, b end end
+    if TX and type(TX.save) == 'function' then local o = TX.save; TX.save = function(...) local a, b = o(...); mark(); return a, b end end
 end

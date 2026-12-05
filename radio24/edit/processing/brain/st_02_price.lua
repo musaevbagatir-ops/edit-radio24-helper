@@ -8,6 +8,28 @@ BRAIN.stage('02_price', function(S)
     local qty, unitPrice, bigQty
     if crimeKind then qty, unitPrice, bigQty, toks = KB.extractQty(toks, crimeKind, lowSrc) end
 
+    do                                                         -- «цнеа:800.000$» / «цена=800.000$»: подпись слеплена с суммой -> два слова
+        local function srt(x) local t = {} for ch in x:gmatch('.') do t[#t + 1] = ch end table.sort(t) return table.concat(t) end
+        local sp = {}
+        for _, tk in ipairs(toks) do
+            local w, rest = (tk.pre .. tk.core .. tk.post):match('^([\192-\255]+)[:=]%s*(%$?%d.*)$')
+            local isLab = false
+            if w and #w <= 8 then
+                local lw = lo(w)
+                local kk
+                if not opts.noFuzzy then local okk, r = pcall(KB.kw, lw); if okk then kk = r end end
+                isLab = (DROP[lw] == true) or kk == 'drop' or (#lw == 4 and srt(lw) == srt(T('цена')))
+                    or (#lw == 6 and srt(lw) == srt(T('бюджет')))
+            end
+            if isLab then
+                sp[#sp + 1] = { pre = '', core = T('цена'), post = '' }
+                sp[#sp + 1] = { pre = '', core = (rest:gsub('[%.,;!]+$', '')), post = '' }
+            else
+                sp[#sp + 1] = tk
+            end
+        end
+        toks = sp
+    end
     -- Проход 1: цена / торг / договорная / свободный
     local price, priceMult, torg
     local list = {}

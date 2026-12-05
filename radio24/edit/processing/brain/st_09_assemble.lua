@@ -27,6 +27,23 @@ BRAIN.stage('09_assemble', function(S)
         local okp, nb = pcall(placeToEnd, body)
         if okp and nb and nb ~= '' then body = nb end
     end
+    if hasHouse and op ~= 'swap' then                          -- «класса г. Los Santos» -> «класса в г. Los Santos»
+        local gp = T('г. ')
+        local PRP = set { 'в', 'во', 'на', 'у', 'около', 'возле', 'рядом', 'из', 'по', 'близ' }
+        local lbb, pos = lo(body), 1
+        while true do
+            local p = lbb:find(gp, pos, true)
+            if not p then break end
+            local pw = (p > 1 and lbb:sub(p - 1, p - 1) == ' ') and lbb:sub(1, p - 1):match('(%S+)%s*$') or nil
+            if pw and not PRP[pw] then
+                body = body:sub(1, p - 1) .. T('в ') .. body:sub(p)
+                lbb = lo(body)
+                pos = p + 5
+            else
+                pos = p + 1
+            end
+        end
+    end
     local lowBody = lo(body)
     local hasLoc = lowBody:find(T('г. '), 1, true) ~= nil or lowBody:find(T('д. '), 1, true) ~= nil
     for _, w in ipairs(LOCLIST) do if lowBody:find(w, 1, true) then hasLoc = true end end
@@ -45,6 +62,31 @@ BRAIN.stage('09_assemble', function(S)
         bizWord = (lowBody:find(T('бизнес'), 1, true) or lowBody:find(T('п/п'), 1, true)) ~= nil
     end
 
+    if op == 'buy' then                                        -- а/м "Любой" -> а/м любой марки (кавычки с «Любой» убираем)
+        local lb1 = lo(body)
+        local a0, b0 = lb1:find(T('а/м') .. '%s+"' .. T('любой') .. '"[%.,;]?')
+        if a0 then body = body:sub(1, a0 - 1) .. T('а/м') .. body:sub(b0 + 1) end
+    end
+    do   -- «номерной знак красивого формата»: только если в ИСХОДНИКЕ есть «красивый» (или синоним) и нет конкретного номера
+        local srcL = lo(tostring(S.src or s or ''))
+        local STEMS = { 'красив', 'красот', 'эксклюзив', 'уникальн' }
+        local hit = false
+        for _, st in ipairs(STEMS) do if srcL:find(T(st), 1, true) then hit = true; break end end
+        if hit then
+            local lb0 = lo(body)
+            for _, st in ipairs(STEMS) do
+                local a1, b1 = lb0:find(T('н/з') .. '%s+"?' .. T(st) .. '[\224-\255]*"?[%.,;]?')
+                if a1 then
+                    local pre1 = lb0:sub(1, a1 - 1):match('^(.-)' .. T('любой') .. '%s+$')
+                    if pre1 then a1 = #pre1 + 1 end
+                    local fm = lb0:sub(b1 + 1):match('^%s+' .. T('формат') .. '[\224-\255]*')
+                    if fm then b1 = b1 + #fm end
+                    body = body:sub(1, a1 - 1) .. T('номерной знак красивого формата') .. body:sub(b1 + 1)
+                    break
+                end
+            end
+        end
+    end
     -- Правила по типу имущества
     if op == 'buy' then
         if hasHouse and not hasClass and not hasLoc then

@@ -76,6 +76,12 @@ local function vehAliasMatch(toks, i, qin)
     return nil
 end
 
+local HG = {}                                                 -- латинские буквы-двойники внутри русских слов («меpc» -> «мерс»)
+for lat, cyr in pairs({ a = 'а', c = 'с', e = 'е', o = 'о', p = 'р', x = 'х', y = 'у', k = 'к', m = 'м', t = 'т', h = 'н', b = 'в',
+    A = 'А', C = 'С', E = 'Е', O = 'О', P = 'Р', X = 'Х', Y = 'У', K = 'К', M = 'М', T = 'Т', H = 'Н', B = 'В' }) do HG[lat] = T(cyr) end
+local MERGE_SKIP = {}                                         -- слова, которые НЕ часть названия аксессуара
+for _, w in ipairs({ 'новые', 'новый', 'новую', 'новое', 'красивые', 'красивый', 'красивую', 'крутые', 'крутой', 'крутую',
+    'мои', 'мой', 'свои', 'свой', 'разные', 'любые', 'любой', 'любую', 'несколько', 'много', 'редкие', 'редкий', 'редкую' }) do MERGE_SKIP[T(w)] = true end
 BRAIN.stage('03_dictionary', function(S)
     local note, toks, opts = S.note, S.toks, S.opts
     -- слова внутри кавычек (названия): выученные правила на них не действуют ("Маска кицунэ" не станет "а/с кицунэ")
@@ -86,6 +92,17 @@ BRAIN.stage('03_dictionary', function(S)
         qin[idx] = qopen or qp > 0
         local _, qc = tk.post:gsub('"', '')
         if qc % 2 == 1 then qopen = not qopen end
+    end
+    for idx, tk in ipairs(toks) do                                -- слово из русских и латинских букв-двойников -> русское
+        if not qin[idx] and tk.core:find('[\192-\255]') and tk.core:find('%a') then
+            local ncyr = select(2, tk.core:gsub('[\192-\255]', ''))
+            local nlat = select(2, tk.core:gsub('%a', ''))
+            if ncyr >= 2 and nlat <= 3 then
+                local okh = true
+                for ch in tk.core:gmatch('%a') do if not HG[ch] then okh = false; break end end
+                if okh then tk.core = (tk.core:gsub('%a', function(ch) return HG[ch] end)) end
+            end
+        end
     end
     -- Проход 2: словарь (длинные фразы в приоритете)
     local out, i = {}, 1
@@ -104,8 +121,24 @@ BRAIN.stage('03_dictionary', function(S)
                     local quoted = e.val:find('"', 1, true) ~= nil
                     local pre0, post0 = toks[i].pre, toks[i + n - 1].post
                     if quoted then pre0 = (pre0:gsub('"', '')); post0 = (post0:gsub('"', '')) end
-                    out[#out + 1] = { pre = pre0, core = e.val, post = post0, cat = e.cat,
-                        veh = (e.cat == nil or e.cat == 'veh') and quoted }
+                    local merged = false
+                    if quoted and e.cat == 'item' and #out >= 2 then          -- а/с механические крылья на спину -> а/с "Механические крылья на спину"
+                        local pv, pp = out[#out], out[#out - 1]
+                        local ppc, pvc = lo(pp.core), lo(pv.core)
+                        if (ppc == T('а/с') or ppc == T('к/с')) and pv.core:match('^[\224-\255]+$') and #pv.core >= 5
+                            and pv.post == '' and not pv.veh and not DICT[pvc] and not OPS[pvc] and not MERGE_SKIP[pvc] then
+                            local inner = e.val:match('"(.-)"')
+                            if inner and inner ~= '' then
+                                out[#out] = { pre = (pv.pre:gsub('"', '')), core = '"' .. up(pv.core:sub(1, 1)) .. pv.core:sub(2) .. ' '
+                                    .. lo(inner:sub(1, 1)) .. inner:sub(2) .. '"', post = post0, cat = 'item' }
+                                merged = true
+                            end
+                        end
+                    end
+                    if not merged then
+                        out[#out + 1] = { pre = pre0, core = e.val, post = post0, cat = e.cat,
+                            veh = (e.cat == nil or e.cat == 'veh') and quoted }
+                    end
                 elseif toks[i + n - 1].post:find('"', 1, true) and out[#out] and out[#out].pre:find('"', 1, true)
                     and not out[#out].post:find('"', 1, true) then
                     out[#out].post = out[#out].post .. '"'          -- убранное слово стояло перед закрывающей кавычкой

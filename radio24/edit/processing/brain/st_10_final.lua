@@ -11,7 +11,8 @@ BRAIN.stage('10_final', function(S)
     -- v7.33: цена за единицу (за одну / за штуку / за пачку) может быть ниже общего минимума
     local perUnitSrc = lowSrc:find(T('за од'), 1, true) or lowSrc:find(T('за штук'), 1, true) or lowSrc:find(T('за шт'), 1, true)
         or lowSrc:find(T('за пач'), 1, true) or lowSrc:find(T('за пакет'), 1, true)
-    if price and ((price < cfg.minPrice and not perUnitSrc) or (price > cfg.maxPrice and not body:find(T('[Премиум]'), 1, true))) then
+    if price and ((price < cfg.minPrice and not perUnitSrc) or (price > cfg.maxPrice and not body:find(T('[Премиум]'), 1, true)
+        and not ((body:find(T('а/с'), 1, true) or body:find(T('к/с'), 1, true)) and price <= cfg.maxPrice * 10))) then
         note(T('цена вне разумного -> договорная/свободный (п.2.21)'))
         price = nil
     end
@@ -61,8 +62,22 @@ BRAIN.stage('10_final', function(S)
     text = text:gsub('([,;:!%?])([^%s%d%p])', '%1 %2')
     text = text:gsub('[%s%.]+$', '')      -- точку в конце ставит сам сервер
 
+    local ctrHit                                                  -- собеседование в организацию из АКТИВНОГО контракта (п.2.16) - это не запрет п.2.6
     for _, w in ipairs(WARN) do
-        if lowSrc:find(w[1], 1, true) then note(T('ЗАПРЕЩЕНО/проверь: ') .. w[2]) end
+        if lowSrc:find(w[1], 1, true) then
+            local skip = false
+            if w[1] == T('собес') then
+                if ctrHit == nil then
+                    ctrHit = false
+                    if ctrCheck then
+                        local okc, rc = pcall(ctrCheck, src or s)
+                        if okc and rc and rc.matches and #rc.matches > 0 then ctrHit = true end
+                    end
+                end
+                skip = ctrHit
+            end
+            if not skip then note(T('ЗАПРЕЩЕНО/проверь: ') .. w[2]) end
+        end
     end
     text = trim((text:gsub('%s+', ' ')))                          -- двойных пробелов не бывает
     if #text > cfg.maxLength then

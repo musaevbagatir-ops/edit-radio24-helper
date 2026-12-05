@@ -36,7 +36,7 @@ BRAIN.stage('07_house', function(S)
                     local bad = nl:find('^' .. T('этаж')) or nl:find('^' .. T('комнат')) or nl:find('^' .. T('гараж'))
                         or nl:find('^' .. T('мест'))
                     local hashed = tk.pre:find('#', 1, true) ~= nil or tk.pre:find(T('№'), 1, true) ~= nil
-                    if (hashed or not bad) and (tk.pre:find('[%(#]') or tk.pre:find(T('№'), 1, true) or pl == T('дом') or pl == T('особняк')) then
+                    if (hashed or not bad) and (tk.pre:find('[%(#]') or tk.pre:find(T('№'), 1, true) or pl == T('дом') or pl == T('дома') or pl == T('особняк')) then
                         ni = idx
                     end
                 end
@@ -44,6 +44,11 @@ BRAIN.stage('07_house', function(S)
             if ni then
                 local num = toks[ni].core
                 table.remove(toks, ni)
+                do                                                  -- «айди дома 304»: слова перед номером убираем
+                    local IDW = set { 'айди', 'id', 'ид', 'дома', 'айдишник' }
+                    local jj = ni - 1
+                    while jj >= 1 and toks[jj] and IDW[lo(toks[jj].core)] do table.remove(toks, jj); jj = jj - 1 end
+                end
                 local at, foundCls = ni, false
                 for idx, tk in ipairs(toks) do
                     if lo(tk.core):find(T('класса'), 1, true) then at = idx + 1; foundCls = true; break end
@@ -86,11 +91,37 @@ BRAIN.stage('07_house', function(S)
                     o6[#o6 + 1] = { pre = '', core = T('гаражом'), post = nx.post }
                 end
                 i6 = i6 + 2
+            elseif c:find('^' .. T('гараж')) and nx and nx.core:match('^%d$') and toks[i6 + 2]
+                and lo(toks[i6 + 2].core):find('^' .. T('мес')) then
+                local g3 = nx.core                                  -- «с гараж 2 место» / «гаражом 2 месный» -> «с 2х гаражом»
+                local pv6 = o6[#o6]
+                if pv6 and (lo(pv6.core) == T('с') or lo(pv6.core) == T('со')) then o6[#o6] = nil end
+                o6[#o6 + 1] = { pre = '', core = (g3 == '1') and T('с гаражом') or (T('с ') .. g3 .. T('х гаражом')),
+                    post = toks[i6 + 2].post, garage = g3 }
+                i6 = i6 + 3
             else
                 o6[#o6 + 1] = tk; i6 = i6 + 1
             end
         end
         toks = o6
+        do                                                          -- гараж идёт после класса и номера дома (с номером - через «и»)
+            local gi, ci
+            for idx, tk in ipairs(toks) do
+                if tk.garage and not gi then gi = idx end
+                if not ci and lo(tk.core):find(T('класса'), 1, true) then ci = idx end
+            end
+            if gi and ci and gi < ci then
+                local g = table.remove(toks, gi)
+                local at = ci - 1
+                if toks[at + 1] and lo(toks[at + 1].core):find('^' .. T('с номером')) then at = at + 1 end
+                table.insert(toks, at + 1, g)
+            end
+            for idx, tk in ipairs(toks) do
+                if tk.garage and toks[idx - 1] and lo(toks[idx - 1].core):find('^' .. T('с номером')) then
+                    tk.core = (tk.garage == '1') and T('и с гаражом') or (T('и ') .. tk.garage .. T('х гаражом'))
+                end
+            end
+        end
     end
 
     -- Неполный тюнинг (п.3.2): «с нитро и новыми дисками» -> [Tune: нитро, диски]

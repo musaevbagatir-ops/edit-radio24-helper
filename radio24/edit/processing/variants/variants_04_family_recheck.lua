@@ -83,6 +83,38 @@ end
 ---------------------------------------------------------------------
 -- quoteTagFix: названия и тэги. "Event [HW26]" -> [HW26]; monster HW 2026 -> "Monster truck" [HW26]
 function quoteTagFix(text, ad)
+    do                                                -- пробел перед открывающей кавычкой: магазин"Lays." -> магазин "Lays."
+        local _, nq = text:gsub('"', '')
+        if nq > 0 and nq % 2 == 0 then
+            local o, inQ = {}, false
+            for i = 1, #text do
+                local ch = text:sub(i, i)
+                if ch == '"' then
+                    if not inQ and i > 1 and text:sub(i - 1, i - 1):match('[%w\192-\255\168\184]') then o[#o + 1] = ' ' end
+                    inQ = not inQ
+                end
+                o[#o + 1] = ch
+            end
+            text = table.concat(o)
+        end
+    end
+    do                                                -- "[NY25 // vinil cola]": всё после // внутри скобки лишнее
+        local tg, extra = tostring(ad or ''):match('%[%s*([%a]+%d+)%s*//%s*([^%]]-)%s*%]')
+        if tg and extra and extra ~= '' then
+            local lt = lo(text)
+            local p = lt:find('//', 1, true)
+            if p then
+                local _, q2 = lt:find(lo(extra), p, true)
+                if q2 then
+                    local e = q2
+                    if text:sub(e + 1, e + 1) == '"' then e = e + 1 end
+                    local s0 = p
+                    while s0 > 1 and text:sub(s0 - 1, s0 - 1) == ' ' do s0 = s0 - 1 end
+                    text = text:sub(1, s0 - 1) .. text:sub(e + 1)
+                end
+            end
+        end
+    end
     -- один и тот же тэг у двух названий ("A"[HW26] и "B"[HW26]): возвращаем тэг второму
     local seen, twice = {}, nil
     for t in tostring(ad or ''):gmatch('%[%s*([%a]+%d+)%s*%]') do
@@ -101,6 +133,18 @@ function quoteTagFix(text, ad)
     local a, b, yy = lo(text):find('monster%s+hw%s*%-?%s*(%d+)')
     if a and (#yy == 2 or #yy == 4) and select(2, text:sub(1, a - 1):gsub('"', '')) % 2 == 0 then
         text = text:sub(1, a - 1) .. '"Monster truck" [HW' .. yy:sub(-2) .. ']' .. text:sub(b + 1)
+    end
+    for _ = 1, 3 do                                   -- [tune: диски и "dollar"] -> [tune: диски]
+        text = text:gsub('(%[[Tt][Uu][Nn][Ee]:[^%]]-)%s+' .. T('и') .. '%s+"[^"]*"(%])', '%1%2')
+    end
+    text = text:gsub('"%.%s*(%[([%a%-/]+)%d*[^%]]*%])', function(all, nm)   -- "Bullet".[NY22] -> "Bullet" [NY22] (GPS с точкой не трогаем)
+        if nm:upper():find('^GPS') then return nil end
+        return '" ' .. all
+    end)
+    if lo(ad or ''):find('%f[%w]bp%f[%W]') then       -- ... и "Bp" -> [BP], если Bp был в исходнике
+        text = text:gsub('%s+' .. T('и') .. '%s+"(%a%a)"', function(w)
+            if w:upper() == 'BP' then return ' [BP]' end
+        end)
     end
     return text
 end
