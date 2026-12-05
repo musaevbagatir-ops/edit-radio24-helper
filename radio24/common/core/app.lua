@@ -189,7 +189,7 @@ function main()
     local function bn(color, s) return '{' .. color .. '}' .. T(s) .. '{E6E6E6}' end
     local function helperBanner()
         sayH(T('Radio24 HELPER v') .. tostring(thisScript().version) .. T(' запущен.   Общее меню: ') .. bn('FFD966', '/adm') .. T('   Справка: ') .. bn('FFD966', '/adfaq'), 0xFFE6E6E6)
-        sayH(T('Сервер ПРО: ') .. (R24_SERVER == 'fl' and T('Флорида (02)') or T('Техас (01)')) .. T('   Сменить: /adm'), 0xFFE6E6E6)
+        sayH(T('Сервер ПРО: ') .. (R24_SERVER == 'fl' and T('Флорида (02)') or R24_SERVER == 'hw' and T('Hawaii (04)') or T('Техас (01)')) .. T('   Сменить: /adm'), 0xFFE6E6E6)
         if not okUi then sayH(T('mimgui не найден - окна недоступны. Установи mimgui.'), 0xFFFF6666) end
         local es
         if r24SrvLimited ~= nil and r24SrvLimited('edit') then es = bn('FF6666', 'пока недоступен на этом сервере')

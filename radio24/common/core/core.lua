@@ -56,11 +56,11 @@ DIR = ''
 CFG_SEP = package.config:sub(1, 1)
 CFG_ROOT = getWorkingDirectory() .. CFG_SEP .. 'radio24' .. CFG_SEP .. 'config' .. CFG_SEP
 CFG_OLD = getWorkingDirectory() .. CFG_SEP .. 'config' .. CFG_SEP
--- Сервер ПРО: 'tx' (Техас, 01) или 'fl' (Флорида, 02). Выбор лежит в config\radio24_server.txt (переключатель в /adm).
+-- Сервер ПРО: 'tx' (Техас, 01) или 'fl' (Флорида, 02) или 'hw' (Hawaii, 04). Выбор лежит в config\radio24_server.txt (переключатель в /adm).
 R24_SERVER = 'tx'
 pcall(function()
     local f = io.open(CFG_ROOT .. 'radio24_server.txt', 'rb')
-    if f then local v = f:read('*a'); f:close(); if v and v:find('fl', 1, true) then R24_SERVER = 'fl' end end
+    if f then local v = f:read('*a'); f:close(); if v and v:find('fl', 1, true) then R24_SERVER = 'fl' elseif v and v:find('hw', 1, true) then R24_SERVER = 'hw' end end
 end)
 CFG_BLOCKS = { 'core', 'processing', 'learning', 'security', 'interface', 'updates' }
 CFG_BLOCK = {
@@ -107,6 +107,7 @@ CFG_OLDDIRS = { 'radio24_cfgbak', 'radio24_backup', 'radio24_base', 'radio24_pen
 FL_DATA = {}
 for _, n in ipairs({ 'names', 'trules', 'tags', 'strays', 'cats', 'catpref', 'tests', 'learn', 'learnlog', 'stats', 'people',
     'auto', 'memory', 'src', 'srclog', 'refseed', 'ctr' }) do FL_DATA['radio24_' .. n .. '.txt'] = true end
+FL_DATA['radio24_dataver.txt'] = true    -- номер набора данных у каждого сервера свой
 FL_DATA['radio24_contracts.json'] = true   -- контракты у каждого сервера свои
 local cfgMade = {}
 function cfgMkdir(path)
@@ -131,7 +132,7 @@ function r24SetServer(id)   -- сохранить выбор сервера (п�
     cfgMkdir(CFG_ROOT)
     local f = io.open(CFG_ROOT .. 'radio24_server.txt', 'wb')
     if not f then return false end
-    f:write(id == 'fl' and 'fl' or 'tx'); f:close()
+    f:write((id == 'fl' or id == 'hw') and id or 'tx'); f:close()
     return true
 end
 local function cfgExists(p) local f = io.open(p, 'rb'); if f then f:close(); return true end return false end
@@ -170,6 +171,7 @@ end
 -- @@cfgpaths end
 
 function cfgSave()
+    if not R24_CFG_LOADED then return end   -- до cfgLoad в памяти значения по умолчанию: ими нельзя затирать файл
     pcall(function()
         local f = r24OpenW(cfgPath('radio24_settings.txt'), 'wb')
         if not f then return end
@@ -189,6 +191,7 @@ function cfgLoad()
         end
         f:close()
     end)
+    R24_CFG_LOADED = true
 end
 
 ---------------------------------------------------------------------

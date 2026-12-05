@@ -11,6 +11,7 @@
 CTR = {
     url = 'https://radio24.the-waynes.ru/api/contracts',
     urlFl = 'https://forum.onlinerp.com/threads/1297515/',
+    urlHw = 'https://forum.onlinerp.com/threads/1133369/',
     list = {}, at = 0, ver = 0, err = '', busy = false, okOnce = false,
     on = true, interval = 300,
     kw = {}, alias = {}, cache = {}, cacheN = 0,
@@ -76,6 +77,13 @@ function ctrParse(raw)
     end
     return list
 end
+
+-- сервера, у которых контракты берутся из темы форума
+local function ctrForumUrl()
+    if R24_SERVER == 'fl' then return CTR.urlFl end
+    if R24_SERVER == 'hw' then return CTR.urlHw end
+end
+local function ctrForumName() return R24_SERVER == 'hw' and T('Гавайев') or T('Флориды') end
 
 -- FL-FORUM-BEGIN: контракты Флориды (02) из темы форума, таблица «Действующие контракты» (время окончания по МСК)
 CTR_FL_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
@@ -181,11 +189,12 @@ end
 -- загрузка темы форума (curl в скрытом окне, запасной вариант requests); mode 'auto' - вызов из таймера (общий интервал CTR.interval, без отдельных ограничений)
 function ctrRefreshForum(mode)
     CTR.busy = true
+    local url = ctrForumUrl()
     lua_thread.create(function()
         local tmp = cfgPath('radio24_contracts_dl.json')
         pcall(os.remove, tmp); pcall(os.remove, tmp .. '.done')
         local cmd = 'cmd /c curl.exe -s -L --ssl-no-revoke -m 30 -A "' .. CTR_FL_UA .. '" -H "Accept-Language: ru-RU,ru;q=0.9" -o "' .. tmp
-            .. '" "' .. CTR.urlFl .. '" & echo 1> "' .. tmp .. '.done"'
+            .. '" "' .. url .. '" & echo 1> "' .. tmp .. '.done"'
         pcall(function() ffi.C.WinExec(cmd, 0) end)
         for _ = 1, 70 do
             wait(500)
@@ -201,7 +210,7 @@ function ctrRefreshForum(mode)
         if not list then
             local ok, requests = pcall(require, 'requests')
             if ok and requests then
-                local ok2, r = pcall(function() return requests.get(CTR.urlFl, { headers = { ['User-Agent'] = CTR_FL_UA } }) end)
+                local ok2, r = pcall(function() return requests.get(url, { headers = { ['User-Agent'] = CTR_FL_UA } }) end)
                 if ok2 and r and r.status_code == 200 and r.text then list, why = ctrParseForum(r.text) end
             end
         end
@@ -214,10 +223,10 @@ function ctrRefreshForum(mode)
             end)
             if not CTR.okOnce then
                 CTR.okOnce = true
-                say(T('Контракты Флориды (форум) загружены, активных: ') .. #ctrActive())
+                say(T('Контракты ') .. ctrForumName() .. T(' (форум) загружены, активных: ') .. #ctrActive())
             end
         else
-            CTR.err = T('Не удалось получить контракты Флориды с форума: ') .. tostring(why or T('нет ответа')) .. T('. Используется сохранённая копия.')
+            CTR.err = T('Не удалось получить контракты ') .. ctrForumName() .. T(' с форума: ') .. tostring(why or T('нет ответа')) .. T('. Используется сохранённая копия.')
             if not CTR.errSaid then CTR.errSaid = true; say(CTR.err, 0xFFFF6666) end
         end
         CTR.busy = false
@@ -230,7 +239,7 @@ end
 ---------------------------------------------------------------------
 function ctrRefresh(mode)
     if CTR.busy then return end
-    if R24_SERVER == 'fl' then return ctrRefreshForum(mode) end   -- Флорида: контракты из темы форума
+    if ctrForumUrl() then return ctrRefreshForum(mode) end   -- Флорида и Hawaii: контракты из темы форума
     CTR.busy = true
     lua_thread.create(function()
         local tmp = cfgPath('radio24_contracts_dl.json')
@@ -282,7 +291,7 @@ function ctrLoadCache()
         local raw = f:read('*a')
         f:close()
         -- кэш чужого сервера не берём: у Флориды он помечен #SRC=forum, у Техаса метки нет (раньше во Флориде лежала копия Техаса)
-        if (R24_SERVER == 'fl') ~= (raw:find('#SRC=forum', 1, true) ~= nil) then return end
+        if (ctrForumUrl() ~= nil) ~= (raw:find('#SRC=forum', 1, true) ~= nil) then return end
         local list = ctrParse(raw)
         if list then
             CTR.list = list
@@ -560,7 +569,7 @@ function ctrFixName(text, ad)
     end
     -- Предмет, а не организация: название в кавычках сразу после а/м, а/с, к/с, н/з ... контрактами не правим
     -- (к/с "Билли Айлиш" - костюм)
-    local ITEM_CAT = { [T('а/м')] = true, [T('а/с')] = true, [T('к/с')] = true, [T('н/з')] = true,
+    local ITEM_CAT = { [T('а/м')] = true, [T('а/с')] = true, [T('к/с')] = true, [T('к/т')] = true, [T('н/з')] = true,
         [T('м/ц')] = true, [T('в/т')] = true }
     for i = 2, #parts - 1, 2 do
         local pw = lo(trim(parts[i - 1] or '')):match('(%S+)$')

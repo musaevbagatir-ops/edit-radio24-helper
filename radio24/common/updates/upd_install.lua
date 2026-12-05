@@ -155,13 +155,18 @@ local function updInstallImpl(m)
     -- данные самообучения (config/<имя> в репозитории) -> во временную папку; объединятся при старте после перезапуска
     local dnames = {}
     for j, f in ipairs(m.data) do
-        local s = updDownload(UPD.base .. 'config/' .. f .. '?t=' .. os.time(), tmp)
-        if not s then error(T('не скачались данные ') .. f) end
-        if s:sub(1, 1) == '<' then error(T('вместо данных пришла веб-страница: ') .. f) end
-        dnames[#dnames + 1] = { f, s }
+        -- 01: radio24/config/<файл>, остальные серверы: radio24/config/<fl|hw>/<файл>
+        local sub = (R24_SERVER ~= 'tx') and (R24_SERVER .. '/') or ''
+        local s = updDownload(UPD.base .. 'radio24/config/' .. sub .. f .. '?t=' .. os.time(), tmp)
+        if not s and sub == '' then error(T('не скачались данные ') .. f) end   -- у 02/04 файла может не быть: пропускаем
+        if s then
+            if s:sub(1, 1) == '<' then error(T('вместо данных пришла веб-страница: ') .. f) end
+            dnames[#dnames + 1] = { f, s }
+        end
         local pd = math.floor(j * 2 / #m.data) * 50
         if pd > shownD then shownD = pd; UPD.progress = isCode and 100 or pd; say('[loading=' .. pd .. '%] config', TEAL) end
     end
+    if not isCode and #m.data > 0 and #dnames == 0 then error(T('для этого сервера данные не скачались')) end   -- без перезапуска по кругу
     -- резервная копия старых файлов
     local bd = UCFG.dir .. 'radio24_backup\\'
     ensureDirs(bd)

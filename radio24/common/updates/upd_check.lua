@@ -4,7 +4,7 @@
 --   file=radio24_helper.lua
 --   file=radio24/core.lua          (по строке на каждый обновляемый файл, только .lua)
 --   dataver=5                      (номер набора данных; поднимай при каждом пополнении config/*)
---   data=radio24_names.txt         (файл лежит в репозитории: config/radio24_names.txt; у пользователя ОБЪЕДИНЯЕТСЯ трёхсторонне:
+--   data=radio24_names.txt         (файл лежит в репозитории: radio24/config/[fl|hw/]radio24_names.txt; у пользователя ОБЪЕДИНЯЕТСЯ трёхсторонне:
 --                                  новые записи добавляются, изменённые тобой заменяются, правки пользователя сохраняются.
 --                                  База для сравнения хранится у пользователя в radio24\config\updates\radio24_base\ и обновляется сама)
 --   force=radio24_settings.txt|learn|1        (необязательно: принудительно изменить конфиг)
@@ -102,7 +102,6 @@ function updRun(manual)
         if manual then say(T('Обновление: ') .. tostring(err), 0xFFFF6666) end
         return
     end
-    if R24_SERVER ~= 'tx' then m.data = {} end            -- общие данные раздаются только для Техаса: у других серверов свои, накопленные самообучением
     local codeNew = verCmp(m.version, thisScript().version) > 0
     if not codeNew then updCleanup(m) end                 -- код актуален: убрать устаревшие файлы (del=) и лишние копии бэкапа
     local locData = tonumber((ucfgRead('radio24_dataver.txt') or ''):match('%d+')) or 0

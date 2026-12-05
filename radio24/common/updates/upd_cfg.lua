@@ -226,7 +226,7 @@ UCFG.DATACMP = {
 UCFG.DATAKEEP = {
     ['radio24_names.txt'] = { 3 }, ['radio24_learn.txt'] = { 3, 4, 5 }, ['radio24_strays.txt'] = { 3, 4 },
 }
-UCFG.BASEDIR = 'radio24_base\\'
+UCFG.BASEDIR = (R24_SERVER ~= 'tx') and ('radio24_base_' .. R24_SERVER .. '\\') or 'radio24_base\\'   -- база у каждого сервера своя
 
 local function dfields(l)
     local t = {}
