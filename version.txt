@@ -1,4 +1,4 @@
-version=7.40
+version=7.41
 file=radio24_helper.lua
 file=radio24/common/core/core.lua
 file=radio24/edit/processing/dictionary/dictionary_01_words.lua
@@ -198,7 +198,7 @@ del=radio24/security/tests.lua
 del=radio24/updates/upd_cfg.lua
 del=radio24/updates/upd_check.lua
 del=radio24/updates/upd_install.lua
-dataver=4
+dataver=5
 data=radio24_names.txt
 data=radio24_trules.txt
 data=radio24_strays.txt
