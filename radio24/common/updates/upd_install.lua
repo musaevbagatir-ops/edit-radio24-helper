@@ -155,10 +155,12 @@ local function updInstallImpl(m)
     -- данные самообучения (config/<имя> в репозитории) -> во временную папку; объединятся при старте после перезапуска
     local dnames = {}
     for j, f in ipairs(m.data) do
-        -- 01: radio24/config/<файл>, остальные серверы: radio24/config/<fl|hw>/<файл>
-        local sub = (R24_SERVER ~= 'tx') and (R24_SERVER .. '/') or ''
-        local s = updDownload(UPD.base .. 'radio24/config/' .. sub .. f .. '?t=' .. os.time(), tmp)
-        if not s and sub == '' then error(T('не скачались данные ') .. f) end   -- у 02/04 файла может не быть: пропускаем
+        -- у каждого сервера своя папка: radio24/config/<tx|fl|nv|hw>/<файл>
+        local s = updDownload(UPD.base .. 'radio24/config/' .. R24_SERVER .. '/' .. f .. '?t=' .. os.time(), tmp)
+        if not s and R24_SERVER == 'tx' then   -- запасной путь для 01: старая плоская папка radio24/config/
+            s = updDownload(UPD.base .. 'radio24/config/' .. f .. '?t=' .. os.time(), tmp)
+        end
+        if not s and R24_SERVER == 'tx' then error(T('не скачались данные ') .. f) end   -- у 02/03/04 файла может не быть: пропускаем
         if s then
             if s:sub(1, 1) == '<' then error(T('вместо данных пришла веб-страница: ') .. f) end
             dnames[#dnames + 1] = { f, s }
