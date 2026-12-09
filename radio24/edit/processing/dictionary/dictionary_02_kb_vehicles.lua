@@ -76,6 +76,7 @@ do
     }
     for kind, list in pairs(VEH) do for _, spec in ipairs(list) do addVeh(kind, spec) end end
     add('slamvan', 'а/м "Slamwan"', nil, 'veh')
+    add('esperanto', 'а/м "Esperanto"', nil, 'veh')
 
     -- МАРКИ (ПРО 3.2: «марки "Toyota"»): значение только в кавычках, «а/м» добавится в fixText
     for _, spec in ipairs({ 'Toyota|тойота', 'Honda|хонда', 'BMW|бмв,бэха', 'Mercedes|мерседес,мерс', 'Audi|ауди',

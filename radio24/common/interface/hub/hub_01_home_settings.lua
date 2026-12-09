@@ -42,7 +42,7 @@ function E.setServer(id, manual)
     if id == (R24_SERVER or 'tx') then return end
     if manual and type(r24SrvLock) == 'function' then r24SrvLock(true) end
     if type(r24SetServer) == 'function' and r24SetServer(id) then
-        sayH(T('Сервер: ') .. (id == 'fl' and T('Флорида') or id == 'hw' and T('Гавайи') or T('Техас')) .. T('. Скрипт перезагружается...'), 0xFF66CCFF)
+        sayH(T('Сервер: ') .. (id == 'fl' and T('Флорида') or id == 'hw' and T('Гавайи') or id == 'nv' and T('Невада') or T('Техас')) .. T('. Скрипт перезагружается...'), 0xFF66CCFF)
         E.ui.hub[0] = false
         if type(win) ~= 'nil' then pcall(function() win[0] = false end) end
         lua_thread.create(function() wait(400); thisScript():reload() end)

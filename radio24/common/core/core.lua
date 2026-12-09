@@ -56,11 +56,11 @@ DIR = ''
 CFG_SEP = package.config:sub(1, 1)
 CFG_ROOT = getWorkingDirectory() .. CFG_SEP .. 'radio24' .. CFG_SEP .. 'config' .. CFG_SEP
 CFG_OLD = getWorkingDirectory() .. CFG_SEP .. 'config' .. CFG_SEP
--- Сервер ПРО: 'tx' (Техас, 01) или 'fl' (Флорида, 02) или 'hw' (Hawaii, 04). Выбор лежит в config\radio24_server.txt (переключатель в /adm).
+-- Сервер ПРО: 'tx' (Техас, 01) или 'fl' (Флорида, 02) или 'hw' (Hawaii, 04) или 'nv' (Nevada, 03). Выбор лежит в config\radio24_server.txt (переключатель в /adm).
 R24_SERVER = 'tx'
 pcall(function()
     local f = io.open(CFG_ROOT .. 'radio24_server.txt', 'rb')
-    if f then local v = f:read('*a'); f:close(); if v and v:find('fl', 1, true) then R24_SERVER = 'fl' elseif v and v:find('hw', 1, true) then R24_SERVER = 'hw' end end
+    if f then local v = f:read('*a'); f:close(); if v and v:find('fl', 1, true) then R24_SERVER = 'fl' elseif v and v:find('hw', 1, true) then R24_SERVER = 'hw' elseif v and v:find('nv', 1, true) then R24_SERVER = 'nv' end end
 end)
 CFG_BLOCKS = { 'core', 'processing', 'learning', 'security', 'interface', 'updates' }
 CFG_BLOCK = {
@@ -132,7 +132,7 @@ function r24SetServer(id)   -- сохранить выбор сервера (п�
     cfgMkdir(CFG_ROOT)
     local f = io.open(CFG_ROOT .. 'radio24_server.txt', 'wb')
     if not f then return false end
-    f:write((id == 'fl' or id == 'hw') and id or 'tx'); f:close()
+    f:write((id == 'fl' or id == 'hw' or id == 'nv') and id or 'tx'); f:close()
     return true
 end
 local function cfgExists(p) local f = io.open(p, 'rb'); if f then f:close(); return true end return false end

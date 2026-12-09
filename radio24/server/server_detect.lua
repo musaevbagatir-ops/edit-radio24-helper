@@ -1,8 +1,8 @@
 -- Автоопределение сервера по синей строке "Вы подключились на ONLINE RP [Сервер: 1 - Texas]".
 -- Сменился сервер -> профиль переключается и скрипт перезагружается (одно сообщение в чат). Совпал -> тишина.
 -- Вручную сервер выбирает только разработчик (DEVX, кнопка в /adm); его выбор закрепляется замком radio24_srvlock.txt.
-local MAP_N = { ['1'] = 'tx', ['2'] = 'fl', ['4'] = 'hw' }
-local MAP_NAME = { texas = 'tx', florida = 'fl', hawaii = 'hw' }
+local MAP_N = { ['1'] = 'tx', ['2'] = 'fl', ['3'] = 'nv', ['4'] = 'hw' }
+local MAP_NAME = { texas = 'tx', florida = 'fl', nevada = 'nv', hawaii = 'hw' }
 local function lockPath() return CFG_ROOT .. 'radio24_srvlock.txt' end
 function r24SrvLocked() local f = io.open(lockPath(), 'rb'); if f then f:close(); return true end return false end
 function r24SrvLock(on)
@@ -11,9 +11,9 @@ function r24SrvLock(on)
 end
 -- ОГРАНИЧЕНИЯ ПО СЕРВЕРАМ: что доступно игрокам (не разработчику) на каждом сервере. 1 = доступно, 0 = закрыто.
 -- Менять в меню разработчика, вкладка «Серверы» (кнопка «Записать в выпуск» переписывает следующую строку), потом поднять версию и залить файл.
-R24_SRVLIM_CODE = 'tx.edit=1;tx.ether=1;fl.edit=1;fl.ether=0;hw.edit=1;hw.ether=0'
+R24_SRVLIM_CODE = 'tx.edit=1;tx.ether=1;fl.edit=1;fl.ether=0;nv.edit=1;nv.ether=0;hw.edit=1;hw.ether=0'
 function r24SrvLimParse(code)
-    local t = { tx = { edit = true, ether = true }, fl = { edit = true, ether = true }, hw = { edit = true, ether = true } }
+    local t = { tx = { edit = true, ether = true }, fl = { edit = true, ether = true }, nv = { edit = true, ether = true }, hw = { edit = true, ether = true } }
     for sv, k, v in tostring(code or ''):gmatch('(%a+)%.(%a+)=(%d)') do
         if t[sv] and t[sv][k] ~= nil then t[sv][k] = (v == '1') end
     end
@@ -22,7 +22,7 @@ end
 R24_SRVLIM = r24SrvLimParse(R24_SRVLIM_CODE)
 function r24SrvLimCode()
     local parts = {}
-    for _, sv in ipairs({ 'tx', 'fl', 'hw' }) do
+    for _, sv in ipairs({ 'tx', 'fl', 'nv', 'hw' }) do
         for _, k in ipairs({ 'edit', 'ether' }) do parts[#parts + 1] = sv .. '.' .. k .. '=' .. (R24_SRVLIM[sv][k] and '1' or '0') end
     end
     return table.concat(parts, ';')
@@ -88,7 +88,7 @@ lua_thread.create(function()
         local ok, id = pcall(detect)
         if ok and id and id ~= R24_SERVER and not (type(DEVX) == 'table' and r24SrvLocked()) then
             if r24SetServer(id) then
-                sayH(T('Сервер определён: ') .. (id == 'fl' and T('Флорида') or id == 'hw' and T('Гавайи') or T('Техас')) .. T('. Скрипт перезагружается...'), 0xFF66CCFF)
+                sayH(T('Сервер определён: ') .. (id == 'fl' and T('Флорида') or id == 'hw' and T('Гавайи') or id == 'nv' and T('Невада') or T('Техас')) .. T('. Скрипт перезагружается...'), 0xFF66CCFF)
                 wait(500)
                 thisScript():reload()
                 return
